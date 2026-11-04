@@ -39,7 +39,8 @@ def split_header(c: str) -> str:
 LEXICON: dict[str, list[str]] = {
     # ---- đơn / dòng bán
     "order_id": ["ma don hang", "ma don", "ma hoa don", "so hoa don", "so phieu", "so ct", "don so", "ma don ban", "ma hd",
-                 "order id", "order_id", "ma giao dich ban", "so bill", "ma bill", "ma don hang ban", "ma hoa don", "order id", "ma giao dich", "ma phieu ban"],
+                 "order id", "order_id", "ma giao dich ban", "so bill", "ma bill", "ma don hang ban", "ma hoa don", "order id", "ma giao dich", "ma phieu ban",
+                 "stt don", "so thu tu don", "stt so ban", "stt"],
     "order_date": ["ngay ban", "ngay dat hang", "ngay dat", "ngay hd", "ngay hoa don", "ngay giao dich", "ngay thang",
                    "ngay tao don", "ngay xuat", "ngay chung tu", "ngay", "ngay lap", "ngay ban hang",
                    "thoi gian", "thoi gian tao", "thoi gian lap", "thoi gian hd", "thoi gian ban", "ngay tao", "ngay ct", "created at", "order date", "ngay gio lap"],
@@ -47,7 +48,8 @@ LEXICON: dict[str, list[str]] = {
                  "thoi gian", "thoi gian tao", "gio lap", "created at"],
     "status": ["trang thai don hang", "trang thai don", "tinh trang don", "trang thai", "status", "ket qua", "tinh trang"],
     "item_name": ["ten hang hoa", "ten san pham", "ten mat hang", "ten hang", "ten mon", "hang hoa", "san pham", "mat hang",
-                  "noi dung", "product", "ten thuoc", "ten sp", "ten goi", "chi tiet hang", "hang ban", "ten", "lam gi", "dich vu", "ten dich vu"],
+                  "noi dung", "product", "ten thuoc", "ten sp", "ten goi", "chi tiet hang", "hang ban", "ten", "lam gi", "dich vu", "ten dich vu",
+                  "hang", "may thu", "may"],
     "item_code": ["ma hang ban", "ma hang hoa", "ma san pham", "ma hang", "ma sp", "ma hh", "ma thuoc", "barcode", "sku"],
     "qty": ["so luong san pham", "so luong ban", "so luong", "so_luong", "sl", "s l", "s.l", "slg", "sl ban"],
     "qty_base": ["so luong quy doi", "quy ra dv le", "so luong da doi ra don vi co ban", "sl dv co ban", "sl quy doi", "slquydoi",

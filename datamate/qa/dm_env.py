@@ -151,6 +151,60 @@ class DM:
         df_r = df_r.sort_values(["val", "key"], ascending=[False, True])
         return list(df_r["key"].head(k))
 
+    # --- Các hàm helper chuẩn theo public_test/rulebook.md ---
+    def loyal_customer(self, p: Period) -> str:
+        """Rulebook §3: Khách có nhiều NGÀY CÓ MUA nhất trong kỳ p."""
+        v = self.valid(p)
+        if v.empty or "customer_name" not in v.columns:
+            return ""
+        s = v.dropna(subset=["customer_name"]).groupby("customer_name")["order_date"].nunique()
+        res = self.rank(s, 1)
+        return res[0] if res else ""
+
+    def big_spender(self, p: Period) -> str:
+        """Rulebook §3: Khách có AOV cao nhất trong kỳ p, chỉ xét khách có từ 3 đơn trở lên."""
+        v = self.valid(p)
+        if v.empty or "customer_name" not in v.columns or "order_id" not in v.columns:
+            return ""
+        o = v.groupby(["customer_name", "order_id"])["line_amount"].sum().reset_index()
+        counts = o.groupby("customer_name")["order_id"].count()
+        qual = counts[counts >= 3].index
+        if qual.empty:
+            return ""
+        aov = o[o["customer_name"].isin(qual)].groupby("customer_name")["line_amount"].mean()
+        res = self.rank(aov, 1)
+        return res[0] if res else ""
+
+    def peak_hour(self, p: Period) -> Optional[int]:
+        """Rulebook §3: Giờ cao điểm: khung 1 giờ tròn có nhiều đơn nhất. Trả giờ bắt đầu (int)."""
+        L = self._ctx.canon.lines
+        if L is None or "order_ts" not in L.columns:
+            return None
+        mask = self.in_period(L["order_date"], p)
+        sub = L[mask].copy()
+        sub = sub.dropna(subset=["order_ts", "order_id"])
+        if sub.empty:
+            return None
+        sub["hour"] = pd.to_datetime(sub["order_ts"].astype(str), errors="coerce").dt.hour
+        sub = sub.dropna(subset=["hour"])
+        if sub.empty:
+            return None
+        hr_orders = sub.groupby("hour")["order_id"].nunique()
+        df_h = hr_orders.reset_index()
+        df_h.columns = ["hour", "n_orders"]
+        df_h = df_h.sort_values(["n_orders", "hour"], ascending=[False, True])
+        return int(df_h.iloc[0]["hour"])
+
+    def count_weekdays(self, p: Period, weekday_idx: int) -> int:
+        """Rulebook §2: Đếm tổng số ngày thứ X (0=T2, ..., 6=CN) trong kỳ p, kể cả ngày không bán."""
+        cur = p.start
+        cnt = 0
+        while cur <= p.end:
+            if cur.weekday() == weekday_idx:
+                cnt += 1
+            cur += timedelta(days=1)
+        return cnt
+
     # ------------------------------------------------------------------ đáp án (dict -> answer_from_obj)
     @staticmethod
     def number(v, money: Optional[bool] = None):

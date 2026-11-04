@@ -31,6 +31,14 @@ ngày=date, đúng/sai=boolean, top-k=list có thứ tự, nhiều cột theo đ
 10. Câu hỏi có thể viết tắt/không dấu/sai chính tả: hiểu ý trước khi code.
 11. Tránh SettingWithCopyWarning: khi lọc dữ liệu từ DataFrame, luôn dùng .copy() (vd sub = df[mask].copy()), KHÔNG gán chuỗi (chained assignment như df[mask]['col'] = ...).
 12. Phân biệt đại lượng (Measure Choice): khi hỏi "mấy đơn", "bao nhiêu đơn", "bnhiu dh", "tổng số đh", "bao nhiêu bill/hóa đơn" => ĐÂY LÀ ĐẾM SỐ ĐƠN (dm.n_orders hoặc len(valid['order_id'].unique())), TUYỆT ĐỐI KHÔNG TÍNH DOANH THU. Khi hỏi "mấy cái", "mấy lon", "mấy chai", "mấy ly" => ĐÂY LÀ ĐẾM SỐ LƯỢNG (sum(quantity)), TUYỆT ĐỐI KHÔNG TÍNH DOANH THU. Khi hỏi đơn có dthu >= X => gom theo order_id trước (order_rev = valid.groupby('order_id')['line_total'].sum()) rồi mới đếm (order_rev >= X).sum().
+13. Quy tắc bổ sung từ Rulebook:
+  - Giờ cao điểm (khung 1 giờ tròn nhiều đơn nhất): trả giờ bắt đầu dạng số nguyên (dm.number(14)), KHÔNG trả chuỗi "14:00".
+  - Khách trung thành: khách có nhiều NGÀY có mua nhất trong kỳ (nunique order_date), dùng dm.loyal_customer(p).
+  - Khách sộp: khách có AOV cao nhất, CHỈ XÉT khách có từ 3 đơn trở lên trong kỳ, dùng dm.big_spender(p).
+  - Mặt hàng ưa chuộng: mặt hàng có mặt trong nhiều ĐƠN nhất (nunique order_id).
+  - Nhà cung cấp chính: nhà cung cấp có nhiều PHIẾU nhập nhất trong kỳ, không phải tiền nhập nhiều nhất.
+  - Thu máy cũ (điện thoại): tiền thu máy cũ KHÔNG trừ vào doanh thu bán hàng.
+  - Trung bình mỗi ngày thứ X: chia cho TỔNG SỐ NGÀY THỨ X trong kỳ (kể cả ngày không bán), dùng dm.count_weekdays(p, weekday_idx).
 
 """ + DM_API_DOC
 
