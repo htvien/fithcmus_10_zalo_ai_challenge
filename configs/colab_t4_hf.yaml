@@ -1,0 +1,9 @@
+# Dự phòng khi vLLM không chạy trên T4: transformers + 4-bit (chậm ~10x; chỉ dùng để debug với --limit nhỏ).
+llm:
+  backend: hf
+  model: Qwen/Qwen2.5-3B-Instruct
+  load_in_4bit: true
+n_samples: 2
+workers: 1
+n_shots: 2
+chunk: 20

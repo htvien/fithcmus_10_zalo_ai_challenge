@@ -1,0 +1,16 @@
+# Cấu hình HuggingFace Transformers cho NVIDIA GeForce GTX 1650 (4GB VRAM) trên Windows.
+# - Sử dụng PyTorch SDPA (native Scaled Dot-Product Attention) không cần FlashAttention-2.
+# - Hỗ trợ nạp 4-bit (bitsandbytes) cho các model 3B / 7B.
+
+llm:
+  backend: hf
+  model: Qwen/Qwen2.5-3B-Instruct
+  load_in_4bit: true
+  attn_implementation: sdpa
+
+n_samples: 2
+workers: 1
+n_shots: 2
+chunk: 10
+time_budget_s: 18000
+

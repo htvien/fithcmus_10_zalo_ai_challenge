@@ -1,0 +1,36 @@
+{
+  "submission_file": "result\\_0.085.jsonl",
+  "total_lines": 1000,
+  "id_hash": "e52edcbe81bfee68c6c3113bcc6786efdd19d43cc80eab40d8b657a8f9f26187",
+  "type_counts": {
+    "number": 385,
+    "abstain": 423,
+    "string": 42,
+    "percent": 110,
+    "list": 22,
+    "date": 14,
+    "boolean": 2,
+    "unanswerable": 1,
+    "table": 1
+  },
+  "hard_errors_count": 0,
+  "warnings_count": 15,
+  "hard_errors": [],
+  "warnings": [
+    "[q_d6ff23824813] string answer là placeholder 'kl'",
+    "[q_edb6d4859798] string answer là placeholder 'kl'",
+    "[q_382bb57c049d] string answer là placeholder 'kl'",
+    "[q_81ad9f46a16d] list chứa placeholder 'kl'",
+    "[q_e39bf5fd32c6] string answer là placeholder 'kl'",
+    "[q_05ab1c71dcaa] string answer là placeholder 'kl'",
+    "[q_72e220b80878] string answer là placeholder 'kl'",
+    "[q_9e82414141dd] string answer là placeholder 'kl'",
+    "[q_b9de131bae7d] string answer là placeholder 'kl'",
+    "[q_1c0046277ff9] list có phần tử trùng lặp sau chuẩn hóa: ['An', 'a Đạt', 'A.Đức', 'A.Phúc', 'a An', 'A.An', 'Đức', 'A.Đạt', 'Phúc', 'Đạt', 'a Đức', 'a Phúc']",
+    "[q_c69505022fd3] table có 2 hàng cùng entity: ['a phúc', 'a đức', 'a đức', 'đạt', 'a phúc', 'phúc', 'a đạt', 'a an', 'đức', 'a an', 'a đạt', 'an']",
+    "[q_735ea0888aab] string answer là placeholder 'kl'",
+    "Cảnh báo: Tỉ lệ number = 0 cao bất thường (46/385 = 11.9%, prior train: 0.1%)",
+    "Cảnh báo: Tỉ lệ percent = 0 cao bất thường (17/110 = 15.5%, prior train: 0.3%)",
+    "Cảnh báo: Tỉ lệ percent |x| < 1 cao (28/110 = 25.5%, prior train: 7.4%)"
+  ]
+}

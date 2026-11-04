@@ -1,0 +1,19 @@
+# Suy luận trong Docker: 2x RTX 5090 (32GB), offline. Model đã merge LoRA nằm ở /opt/models/datamate-sft
+llm:
+  backend: vllm
+  model: /opt/models/datamate-sft
+  tensor_parallel_size: 2
+  gpu_memory_utilization: 0.88
+  max_model_len: 12288
+  dtype: bfloat16
+  seed: 0
+n_samples: 6
+temperature: 0.6
+max_repair: 1
+workers: 8
+n_shots: 4
+time_budget_s: 19800        # 5h30m: chừa 30 phút cho nạp model + ghi log (luật: toàn bộ <= 6h)
+threshold: 0.62
+unans_threshold: 0.85
+calibration: artifacts/calibration.json
+fewshot: artifacts/fewshot.jsonl

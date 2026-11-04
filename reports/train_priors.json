@@ -1,0 +1,163 @@
+{
+  "total_questions": 3000,
+  "type_counts": {
+    "number": 1884,
+    "percent": 578,
+    "string": 88,
+    "list": 193,
+    "unanswerable": 70,
+    "date": 145,
+    "table": 19,
+    "boolean": 23
+  },
+  "type_pct": {
+    "number": 0.628,
+    "percent": 0.19266666666666668,
+    "string": 0.029333333333333333,
+    "list": 0.06433333333333334,
+    "unanswerable": 0.023333333333333334,
+    "date": 0.04833333333333333,
+    "table": 0.006333333333333333,
+    "boolean": 0.007666666666666666
+  },
+  "number_stats": {
+    "total": 1884,
+    "all_integers": true,
+    "non_int_count": 0,
+    "zeros_count": 2,
+    "zeros_pct": 0.0010615711252653928
+  },
+  "percent_stats": {
+    "total": 578,
+    "under_neg90": 0,
+    "over_100": 8,
+    "negative": 136,
+    "abs_under_1": 43,
+    "abs_under_1_pct": 0.07439446366782007,
+    "zeros": 2,
+    "zeros_pct": 0.0034602076124567475
+  },
+  "zero_answers_examples": [
+    {
+      "id": "q_28beeec0f60a",
+      "biz": "biz_130",
+      "type": "percent",
+      "question": "Xem giúp so số đĩa Má heo nướng nước mắm bán ra trong 7 ngày kể từ ngày 04/06/2026, ngày tăng giá lên 109.000đ, với 7 ngày ngay trước ngày đó: tăng hay giảm bao nhiêu %?"
+    },
+    {
+      "id": "q_607f89f0a1de",
+      "biz": "biz_117",
+      "type": "number",
+      "question": "7 ngày gần nhất, cửa hàng có mấy mặt hàng ế hẳn, ko ai mua cái nào?"
+    },
+    {
+      "id": "q_7c717866acd7",
+      "biz": "biz_112",
+      "type": "percent",
+      "question": "Cho hỏi so số ly Trà sữa ô long (L) bán ra trong 14 ngày kể từ ngày 13/07/2026, ngày tăng giá lên 53.500đ, với 14 ngày ngay trước ngày đó: tăng hay giảm bao nhiêu %?"
+    },
+    {
+      "id": "q_8aa3aaf65ac7",
+      "biz": "biz_116",
+      "type": "number",
+      "question": "giai đoạn từ 12/08/2025 đến hết 10/09/2025 có tổng cộng mấy mặt hàng ế, bán ko được cái nào"
+    }
+  ],
+  "unanswerable_stats": {
+    "total": 70,
+    "pct": 0.023333333333333334,
+    "by_biz": {
+      "biz_112": 12,
+      "biz_103": 12,
+      "biz_130": 8,
+      "biz_121": 7,
+      "biz_106": 7,
+      "biz_118": 6,
+      "biz_105": 5,
+      "biz_122": 4,
+      "biz_117": 3,
+      "biz_123": 2,
+      "biz_109": 2,
+      "biz_124": 2
+    }
+  },
+  "placeholder_answers_count": 0,
+  "families": {
+    "cancel": 252,
+    "cancel_zero": 0,
+    "debt": 191,
+    "debt_zero": 0,
+    "rev_days": 39,
+    "rev_days_zero": 0,
+    "share_pct": 76,
+    "share_pct_zero": 0,
+    "subjective": 1,
+    "subjective_unans": 1
+  },
+  "type_classifier_lbo": {
+    "overall_accuracy": 0.9383333333333334,
+    "metrics": {
+      "boolean": {
+        "precision": 1.0,
+        "recall": 0.6521739130434783,
+        "f1-score": 0.7894736842105263,
+        "support": 23.0
+      },
+      "date": {
+        "precision": 0.9782608695652174,
+        "recall": 0.9310344827586207,
+        "f1-score": 0.9540636042402827,
+        "support": 145.0
+      },
+      "list": {
+        "precision": 0.9548387096774194,
+        "recall": 0.7668393782383419,
+        "f1-score": 0.8505747126436781,
+        "support": 193.0
+      },
+      "number": {
+        "precision": 0.922173274596182,
+        "recall": 1.0,
+        "f1-score": 0.959511077158136,
+        "support": 1884.0
+      },
+      "percent": {
+        "precision": 0.982363315696649,
+        "recall": 0.9636678200692042,
+        "f1-score": 0.9729257641921397,
+        "support": 578.0
+      },
+      "string": {
+        "precision": 0.9444444444444444,
+        "recall": 0.7727272727272727,
+        "f1-score": 0.85,
+        "support": 88.0
+      },
+      "table": {
+        "precision": 0.75,
+        "recall": 0.3157894736842105,
+        "f1-score": 0.4444444444444444,
+        "support": 19.0
+      },
+      "unanswerable": {
+        "precision": 1.0,
+        "recall": 0.02857142857142857,
+        "f1-score": 0.05555555555555555,
+        "support": 70.0
+      },
+      "accuracy": 0.9383333333333334,
+      "macro avg": {
+        "precision": 0.941510076747489,
+        "recall": 0.6788504711365697,
+        "f1-score": 0.7345686053055953,
+        "support": 3000.0
+      },
+      "weighted avg": {
+        "precision": 0.9405577513258933,
+        "recall": 0.9383333333333334,
+        "f1-score": 0.9259537770980772,
+        "support": 3000.0
+      }
+    }
+  }
+}

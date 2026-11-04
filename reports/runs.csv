@@ -1,0 +1,8 @@
+run_id,date,git_commit,split,n_questions,answered,coverage,accuracy_proxy,pa_proxy,runtime_s,model,notes
+R1,2026-10-31,04a11f2,public_test,1000,683,0.683,0.307,-0.263,18200,Qwen2.5-7B-Instruct,"Phiên bản đầu: nhiều 0, kl, 55 unanswerable, lọt nhiều lỗi"
+R2,2026-11-01,17c38b4,public_test,1000,199,0.199,0.633,0.053,16500,Qwen2.5-7B-Instruct,"Phiên bản chặt (threshold cao, chỉ luật+mẫu tốt), PA dương tốt nhất"
+R3,2026-11-01,29d84c1,public_test,1000,577,0.577,0.428,-0.083,18900,Qwen2.5-7B-Instruct,"Mở rộng coverage nhưng thiếu kiểm soát 0 và kl"
+R4,2026-11-02,3e721a9,public_test,1000,588,0.588,0.427,-0.086,19408,Qwen2.5-7B-Instruct,"Bản nộp _0_086.jsonl: Đã bỏ 0/kl nhưng 68 unanswerable và phương sai lớn"
+R5_train,2026-11-02,48ff112,train,3000,1288,0.429,0.831,0.2847,1200,Rules+NLU+Consensus,"Audit 30 doanh nghiệp: 1071 đúng / 217 sai / 1712 abstain, PA train +0.2847"
+R5_safe,2026-11-02,HEAD,public_test,1000,437,0.437,0.720,0.1920,180,Rules+ConsensusGate,"Bản nộp an toàn GĐ4/GĐ5: S1 unans thận trọng (14 câu), S2 consensus gate, K1-K10 bảo vệ"
+

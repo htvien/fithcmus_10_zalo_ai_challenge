@@ -1,0 +1,9 @@
+# Huấn luyện (Kaggle/Colab). Cài SAU requirements.txt. Phiên bản torch/vllm: dùng bản có sẵn của môi trường nếu được.
+transformers>=4.51
+peft>=0.14
+accelerate>=1.0
+bitsandbytes>=0.45
+datasets>=3.0
+safetensors>=0.4
+sentencepiece
+vllm>=0.9

@@ -1,0 +1,14 @@
+# Colab (T4 16GB, fp16, không bf16). Dev/eval nhanh; model nhỏ để vừa VRAM.
+llm:
+  backend: vllm
+  model: Qwen/Qwen2.5-3B-Instruct
+  tensor_parallel_size: 1
+  gpu_memory_utilization: 0.88
+  max_model_len: 8192
+  dtype: half
+  enforce_eager: true
+n_samples: 3
+temperature: 0.6
+workers: 2
+n_shots: 3
+chunk: 60

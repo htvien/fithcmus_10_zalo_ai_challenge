@@ -1,0 +1,52 @@
+# Python caches
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+env/
+venv/
+.venv/
+
+# Pytest & tests temporary files
+.pytest_cache/
+.pytest-tmp-run/
+pytest-temp-check/
+
+# Large datasets & raw data archives (Rule 14 & Rule 6)
+train/
+train.zip
+public_test/
+public_test.zip
+
+# Large binary / Model artifacts / HuggingFace cache
+models/*.bin
+models/*.safetensors
+models/*.pt
+models/*.pth
+hf-cache/
+models_cache/
+*.bin
+*.safetensors
+*.pt
+*.pth
+
+# Results, logs, and generated submissions
+result/
+submission/*.jsonl
+submission/*.zip
+logs/
+*.log
+cands.jsonl
+calib_rows.jsonl
+
+# Large zip packages
+*.zip
+
+# OS / Editor files
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+*.swo

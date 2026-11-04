@@ -1,0 +1,20 @@
+# Cấu hình tối ưu cho NVIDIA GeForce GTX 1650 (Turing Compute Capability 7.5, 4GB VRAM) trên Windows.
+# - Tuyệt đối không dùng FlashAttention-2 (chỉ hỗ trợ CC >= 8.0 như Ampere/Ada/Hopper).
+# - vLLM: tự động kích hoạt backend TORCH_SDPA (PyTorch Native Scaled Dot-Product Attention) và enforce_eager=True.
+# - HuggingFace (HF): sử dụng attn_implementation="sdpa" và load_in_4bit nếu VRAM hạn chế.
+
+llm:
+  backend: vllm                  # Hoặc 'hf' nếu vLLM chưa cài đặt trên Windows
+  model: Qwen/Qwen2.5-1.5B-Instruct # 1.5B hoặc 3B phù hợp với 4GB VRAM; với 7B nên dùng HF 4-bit
+  tensor_parallel_size: 1
+  gpu_memory_utilization: 0.85
+  max_model_len: 2048
+  dtype: float16
+  enforce_eager: true            # Bắt buộc trên GPU 4GB để tránh cấp phát trước CUDA Graph
+
+n_samples: 2
+workers: 1
+n_shots: 2
+chunk: 10
+time_budget_s: 18000
+
