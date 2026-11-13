@@ -217,11 +217,11 @@ def violations(norm: str | None, ir: dict | None, ans: dict | None) -> list[str]
         v.append("yes/no trend")
     if _WHICH_ENTITY.search(q) and t in ("number", "percent") and not _ASK.search(q):
         v.append("which entity")
-    if _MONEY.search(q) and op in ("value", "compare") and ir.get("metric") in ("orders", "qty", "customers") \
+    if _MONEY.search(q) and op in ("value", "compare", "series", "top") and ir.get("metric") in ("orders", "qty", "customers") \
             and not _ORDERS_ASK.search(q) and not _QTY_ASK.search(q):
         v.append("money")
     if _unit_ask(q) and not _MONEY.search(q) and not re.search(r"\b(tien|dong|doanh thu|thu ve|gia|phan tram)\b", q) \
-            and op in ("value", "compare", "series") and ir.get("metric") == "revenue":
+            and op in ("value", "compare", "series", "top") and ir.get("metric") in ("revenue", "gross_profit"):
         v.append("quantity asked")
     if _PURCHASE.search(q) and op in ("value", "compare", "series") and ir.get("metric") == "revenue":
         v.append("purchases")
