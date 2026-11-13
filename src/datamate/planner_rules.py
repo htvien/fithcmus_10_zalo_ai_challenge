@@ -461,7 +461,7 @@ def _plan(question: str, ctx: Ctx):
         return done({"op": "top_supplier", "period": P, "count": True})
     if re.search(r"ngay (nao )?(dat khach|dong khach) nhat|ngay dat khach nhat", n):
         return done({"op": "argtime", "grain": "day", "metric": "orders", "period": P, "order": "desc"})
-    wdm = re.search(r"(?:trung binh|binh quan) (?:moi |vao |trong |cac )?(?:ngay )?(thu (?:hai|ba|tu|nam|sau|bay|[2-7])|chu nhat)|\b(?:moi |cac )?(?:ngay )?(thu (?:hai|ba|tu|nam|sau|bay|[2-7])|chu nhat) (?:trung binh|binh quan)", n)
+    wdm = re.search(r"(?:trung binh|binh quan).{0,15}?(?:ngay )?(thu (?:hai|ba|tu|nam|sau|bay|[2-7])|chu nhat)|(thu (?:hai|ba|tu|nam|sau|bay|[2-7])|chu nhat).{0,15}?(?:trung binh|binh quan)", n)
     if wdm:
         raw_m = wdm.group(1) or wdm.group(2)
         WD = {"hai": 0, "2": 0, "ba": 1, "3": 1, "tu": 2, "4": 2, "nam": 3, "5": 3, "sau": 4, "6": 4, "bay": 5, "7": 5}

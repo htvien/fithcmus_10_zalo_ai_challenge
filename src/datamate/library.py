@@ -65,10 +65,19 @@ def _extract_hour(x):
         return None
     if hasattr(x, "hour"):
         return int(x.hour)
+    if isinstance(x, (int, np.integer)):
+        if 0 <= x <= 23:
+            return int(x)
+    if isinstance(x, (float, np.floating)):
+        if 0 <= x <= 23 and float(x).is_integer():
+            return int(x)
     if isinstance(x, str):
-        m = re.search(r"(\d{1,2}):", x)
+        x = x.strip()
+        m = re.search(r"(?:^|[^\d])(\d{1,2})(?:[:hH]|\s*$)", x)
         if m:
-            return int(m.group(1))
+            val = int(m.group(1))
+            if 0 <= val <= 23:
+                return val
     return None
 
 
@@ -84,23 +93,27 @@ class Engine:
         self.B, self.today, self.cal = B, today, cal
         self.trace = []  # list of {"fn":..., "inputs":..., "output":...}
         L = B.lines
-        if L is not None and "_d" not in L:
-            L["_d"] = pd.to_datetime(pd.Series(L["date"], index=L.index), errors="coerce")
-            if "ts" in L:
-                L["_h"] = [_extract_hour(x) for x in L["ts"]]
-            elif "_d" in L and L["_d"].dt.hour.notna().any():
-                L["_h"] = [_extract_hour(x) for x in L["_d"]]
-            if "pay_method" in L:
+        if L is not None:
+            if "_d" not in L:
+                L["_d"] = pd.to_datetime(pd.Series(L["date"], index=L.index), errors="coerce")
+            if "_h" not in L:
+                if "ts" in L:
+                    L["_h"] = [_extract_hour(x) for x in L["ts"]]
+                elif "_d" in L and hasattr(L["_d"], "dt") and (L["_d"].dt.hour > 0).any():
+                    L["_h"] = [_extract_hour(x) for x in L["_d"]]
+            if "_pay" not in L and "pay_method" in L:
                 L["_pay"] = [canon_pay(v) for v in L["pay_method"]]
         O = B.orders
-        if O is not None and "_d" not in O:
-            O["_d"] = pd.to_datetime(pd.Series(O["date"], index=O.index), errors="coerce")
-            if "pay_method" in O:
+        if O is not None:
+            if "_d" not in O:
+                O["_d"] = pd.to_datetime(pd.Series(O["date"], index=O.index), errors="coerce")
+            if "_pay" not in O and "pay_method" in O:
                 O["_pay"] = [canon_pay(v) for v in O["pay_method"]]
-            if "ts" in O:
-                O["_h"] = [_extract_hour(x) for x in O["ts"]]
-            elif "_d" in O and O["_d"].dt.hour.notna().any():
-                O["_h"] = [_extract_hour(x) for x in O["_d"]]
+            if "_h" not in O:
+                if "ts" in O:
+                    O["_h"] = [_extract_hour(x) for x in O["ts"]]
+                elif "_d" in O and hasattr(O["_d"], "dt") and (O["_d"].dt.hour > 0).any():
+                    O["_h"] = [_extract_hour(x) for x in O["_d"]]
 
     # ------------------------------------------------------------------ periods
     def period(self, p: dict) -> tuple[dt.date, dt.date]:
@@ -132,7 +145,10 @@ class Engine:
             df = self._lines()
         m = (df["_d"] >= pd.Timestamp(a)) & (df["_d"] <= pd.Timestamp(b))
         if valid_only:
-            m &= df["valid"]
+            if "valid" in df:
+                m &= df["valid"]
+            elif "status" in df:
+                m &= ~df["status"].isin(["cancelled", "returned"])
         df = df[m]
         return self.apply_filters(df, filters)
 
@@ -392,7 +408,7 @@ class Engine:
         elif grain == "month":
             g = df["_d"].dt.strftime("%Y-%m")
         elif grain == "hour":
-            if "_h" not in df:
+            if "_h" not in df or pd.isna(pd.Series(df["_h"])).all():
                 self.absent("ts", "Dữ liệu không ghi giờ tạo đơn")
             g = pd.Series(df["_h"], index=df.index)
         elif grain == "weekday":
