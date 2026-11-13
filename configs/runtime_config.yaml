@@ -1,0 +1,29 @@
+# vLLM engine settings. Layout is chosen at run time for ANY number of visible GPUs (src/datamate/gpu.py):
+# TP = the largest value in {1,2,4,8} <= #GPUs that divides the attention/KV heads and fits (policy "max"; more
+# GPUs = more KV cache and faster decoding), or the smallest that fits (policy "min").
+# 2 x RTX 5090 (32 GB) -> TP=2 with either policy; 4 x L4 (22 GB, Kaggle) -> TP=4 ("min" would leave 2 GPUs idle).
+llm:
+  backend: vllm
+  path: /code/models/Qwen3-14B          # a model dir or any parent dir (searched for config.json)
+  dtype: auto                           # bf16 when compute capability >= 8.0, else fp16
+  quantization: auto                    # taken from the checkpoint (awq/gptq/fp8) unless set
+  tensor_parallel_size: auto
+  parallel_policy: max                  # max = largest valid TP (uses every GPU it can) | min = smallest that fits
+  max_model_len: 8192
+  gpu_memory_utilization: 0.88
+  kv_reserve_gib: 3.0
+  max_num_seqs: 32
+  enable_prefix_caching: true
+  enforce_eager: false
+  enable_thinking: false                # pass 1 non-thinking; thinking only in the retry / codegen variant
+  seed: 0
+fallback_chain:                         # tried in order by predict.sh (exit code 3 = model failed to load)
+  - {tensor_parallel_size: auto}
+  - {tensor_parallel_size: auto, quantization: fp8}   # same checkpoint, FP8 on the fly (half the weight memory)
+  - {planner: rules}                    # no model: deterministic rule planner only
+cpu_workers: auto                       # processes for loading data + rule planning (auto = min(#CPUs, #businesses, 16))
+env:
+  VLLM_USE_FLASHINFER_SAMPLER: "0"      # greedy decoding needs no FlashInfer sampler (its JIT build failed on Kaggle)
+  HF_HUB_OFFLINE: "1"
+  TRANSFORMERS_OFFLINE: "1"
+  VLLM_WORKER_MULTIPROC_METHOD: spawn

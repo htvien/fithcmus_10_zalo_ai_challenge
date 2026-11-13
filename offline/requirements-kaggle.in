@@ -1,0 +1,4 @@
+vllm==0.26.0
+python-calamine
+openpyxl
+pyyaml

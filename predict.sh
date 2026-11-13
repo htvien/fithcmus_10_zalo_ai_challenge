@@ -1,31 +1,46 @@
 #!/usr/bin/env bash
-# Đọc bộ test từ /data, ghi /result/submission.jsonl và /result/logs/ . Chạy offline.
-#   docker run --rm --gpus all --network none -v <test_set>:/data:ro -v <out>:/result datamate:latest
+# DataMate entry point: /data -> /result/submission.jsonl + /result/logs/.  No arguments, no network.
 set -uo pipefail
-DATA="${DATA_DIR:-/data}"
-OUT="${RESULT_DIR:-/result}"
-CONFIG="${DATAMATE_CONFIG:-configs/docker.yaml}"
+CODE=/code
+DATA=/data
+OUT=/result
 mkdir -p "$OUT/logs"
-cd /app
-
-# Tìm thư mục chứa questions.jsonl (hỗ trợ /data trực tiếp hoặc /data/<tên split>/)
-SPLIT="$DATA"
-if [ ! -f "$SPLIT/questions.jsonl" ]; then
-  SPLIT="$(dirname "$(find "$DATA" -maxdepth 2 -name questions.jsonl | head -n1)")"
+export PYTHONPATH="$CODE/src" HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 VLLM_WORKER_MULTIPROC_METHOD=spawn \
+       TOKENIZERS_PARALLELISM=false PYTHONHASHSEED=0 TMPDIR=/tmp VLLM_USE_FLASHINFER_SAMPLER=0
+T0=$(date +%s)
+{
+  echo "start $(date -Is)"; nvidia-smi 2>&1 || echo "nvidia-smi unavailable"
+  nvidia-smi --query-gpu=index,uuid,name,driver_version,memory.total,compute_cap --format=csv 2>&1 || true
+  nvidia-smi topo -m 2>&1 || true; nvidia-smi topo -p2p r 2>&1 || true
+  python -c "import torch,vllm;print('torch',torch.__version__,'cuda',torch.version.cuda,'vllm',vllm.__version__,'gpus',torch.cuda.device_count())" 2>&1 || true
+} > "$OUT/logs/gpu_info.txt"
+# NCCL P2P: disable only if the GPU pair reports no peer-to-peer read access (guideline §9 step 4)
+# any GPU pair without peer access (matrix rows only, not the legend) -> disable P2P for every pair
+if nvidia-smi topo -p2p r 2>/dev/null | grep -E "^[[:space:]]*GPU[0-9]+" | grep -Eq "[[:space:]](NS|CNS|TNS)([[:space:]]|$)"; then
+  export NCCL_P2P_DISABLE=1; echo "NCCL_P2P_DISABLE=1 (no P2P)" >> "$OUT/logs/gpu_info.txt"
+else
+  echo "P2P reported available; NCCL defaults kept" >> "$OUT/logs/gpu_info.txt"
 fi
-[ -f "$SPLIT/questions.jsonl" ] || { echo "Không thấy questions.jsonl trong $DATA" >&2; exit 2; }
-echo "[predict.sh] split=$SPLIT out=$OUT config=$CONFIG"; nvidia-smi -L 2>/dev/null || true
-
-# 1) Pipeline đầy đủ (LLM + code-gen + bỏ phiếu). Ghi submission tăng dần, nên crash giữa chừng vẫn còn kết quả.
-python3 -m datamate predict --split "$SPLIT" --out "$OUT" --config "$CONFIG"
-RC=$?
-
-# 2) Nếu LLM không nạp được (rc != 0 và chưa có dòng nào) -> lưới an toàn: chỉ-luật + abstain
-if [ $RC -ne 0 ] && [ ! -s "$OUT/submission.jsonl" ]; then
-  echo "[predict.sh] pipeline LLM lỗi (rc=$RC) -> chạy chế độ chỉ-luật" >&2
-  python3 -m datamate predict --split "$SPLIT" --out "$OUT" --config configs/rules_only.yaml
+CFG="$CODE/configs/model_config.yaml,$CODE/configs/runtime_config.yaml,$CODE/configs/inference_config.yaml"
+rc=1
+for PROFILE in 0 1 2; do
+  echo "profile $PROFILE start $(date -Is)" >> "$OUT/logs/predict_sh.log"
+  python -m datamate.run --data "$DATA" --out "$OUT" --config "$CFG" --profile "$PROFILE" --strict-llm \
+      >> "$OUT/logs/predict_sh.log" 2>&1
+  rc=$?
+  echo "profile $PROFILE exit $rc $(date -Is)" >> "$OUT/logs/predict_sh.log"
+  if [ "$rc" -ne 3 ]; then break; fi       # 3 = model failed to load before any answer: try next profile
+done
+# never leave the run without a submission covering every question
+if [ ! -s "$OUT/submission.jsonl" ]; then
+  python - "$DATA" "$OUT" <<'PY'
+import json, sys
+d, o = sys.argv[1], sys.argv[2]
+with open(f"{o}/submission.jsonl", "w") as f:
+    for l in open(f"{d}/questions.jsonl"):
+        if l.strip():
+            f.write(json.dumps({"id": json.loads(l)["id"], "type": "abstain"}) + "\n")
+PY
 fi
-
-# 3) Kiểm tra định dạng (không làm hỏng kết quả nếu có cảnh báo)
-python3 -m datamate check --pred "$OUT/submission.jsonl" --split "$SPLIT" || true
-echo "[predict.sh] xong: $(wc -l < "$OUT/submission.jsonl") dòng"
+echo "total_seconds $(( $(date +%s) - T0 ))" >> "$OUT/logs/predict_sh.log"
+exit $rc

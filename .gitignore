@@ -1,4 +1,4 @@
-# Python caches
+# Python
 __pycache__/
 *.py[cod]
 *$py.class
@@ -8,46 +8,38 @@ env/
 venv/
 .venv/
 
-# Pytest & tests temporary files
+# Pytest / Test caches & temp
 .pytest_cache/
 .pytest-tmp-run/
 pytest-temp-check/
+tmp/
+temp/
 
-# Large datasets & raw data archives (Rule 14 & Rule 6)
-train/
-train.zip
-public_test/
-public_test.zip
-
-# Large binary / Model artifacts / HuggingFace cache
-models/*.bin
-models/*.safetensors
-models/*.pt
-models/*.pth
+# Large archives and dataset caches
+*.zip
+*.tar
+*.tar.gz
+*.tgz
 hf-cache/
 models_cache/
+
+# Model binary weights (Rule 2 / Rule 14)
 *.bin
 *.safetensors
 *.pt
 *.pth
+*.onnx
 
-# Results, logs, and generated submissions
+# Output & Result logs
 result/
-submission/*.jsonl
-submission/*.zip
+submission/
 logs/
 *.log
-cands.jsonl
-calib_rows.jsonl
 
-# Large zip packages
-*.zip
-
-# OS / Editor files
+# OS & IDE
 .DS_Store
 Thumbs.db
 .idea/
 .vscode/
 *.swp
 *.swo
-

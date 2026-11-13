@@ -1,0 +1,23 @@
+# Model declarations (README "Models" section mirrors this file). Values verified with the Hugging Face API
+# on 2026-11-10 (runs/cpu_llm_setup.log). tools/download_models.py re-checks them and writes models/MANIFEST.json
+# with SHA-256 of every file; the image is built from that manifest.
+primary:
+  id: Qwen/Qwen3-14B
+  url: https://huggingface.co/Qwen/Qwen3-14B/tree/40c069824f4251a91eefaf281ebe4c544efd3e18
+  local_path: /code/models/Qwen3-14B
+  revision: 40c069824f4251a91eefaf281ebe4c544efd3e18
+  license: apache-2.0
+  created_at: "2025-04-27T03:42:45Z"     # HF repo creation = first public release of these weights
+  params_total: 14768307200             # HF safetensors metadata
+  dtype: bfloat16
+  role: query planner (emits a typed JSON plan); performs no arithmetic
+runtime_fallback:
+  # Same checkpoint, quantised on the fly to FP8 by vLLM on ONE GPU -> no additional model or parameters.
+  # (The separate Qwen3-14B-AWQ repo was dropped: HF lists it as another 14.77 B parameters; counting both
+  #  could exceed the 15 B budget. See research/implementation_decisions.md ID-03.)
+  id: Qwen/Qwen3-14B
+  quantization: fp8 (dynamic, vLLM)
+  tensor_parallel_size: 1
+budget:
+  max_total_params: 15000000000
+  counted_total: 14768307200            # one model; no embedding / reranker / classifier models are used

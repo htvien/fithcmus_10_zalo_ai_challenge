@@ -1,0 +1,25 @@
+# Fixed inference defaults. predict.sh merges model_config + runtime_config + this file.
+planner: hybrid            # rules | llm | hybrid
+fewshot_k: 6
+candidates_k: 8            # catalogue names nearest to the question, shown to the LLM
+exclude_same_biz: true     # never retrieve examples from the business being answered
+llm_on_all: true           # pass 1 on every question (agreement signal)
+llm_batch: 64              # deterministic batch order: businesses sorted, questions in file order
+max_tokens: 400
+thinking_retry: true       # pass 2 (Qwen3 thinking) only for questions with no answer after rules + pass 1
+thinking_max_tokens: 2048
+codegen: false             # pass 3 off: 0 accepted answers on train (EXP-KAGGLE-03), ~60% of GPU time on public
+codegen_agreement: true    # accept code answers only if a guided and a thinking generation agree
+codegen_max_tokens: 1200
+codegen_timeout_s: 10
+fusion:
+  consistency: true        # question-plan facet check decides disagreements, single-plan answers abstain on a miss (ID-19)
+  on_disagreement: rules   # rules | llm | abstain   -> chosen by eval/refuse.py on Kaggle LOBO logs (E8)
+  accept_llm_only: true
+  accept_llm_unanswerable: false
+  accept_llm_subjective: true
+  accept_codegen: true     # only agreed code answers reach fusion (codegen_agreement)
+  accept_codegen_unanswerable: false
+  verify: strict           # third, thinking-mode plan on non-agree questions votes (off | switch | strict, ID-23)
+verify_pass: true          # run the ID-23 verification plan (pass 2b); needs the LLM
+deadline_seconds: 19800    # 5.5 h: stop and write abstains for the rest before the 6 h limit

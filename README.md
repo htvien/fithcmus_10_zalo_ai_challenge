@@ -1,71 +1,123 @@
-# DataMate — Zalo AI Challenge 2026 (agent hỏi-đáp tiếng Việt trên dữ liệu bảng)
+# DataMate: Zalo AI Challenge 2026 solution
 
-Agent nhận *(gói dữ liệu doanh nghiệp, câu hỏi, as-of date)* → trả `number | percent | string | date | boolean | list | table | unanswerable | abstain`.
-Chấm điểm **+1 đúng / −1 sai / 0 bỏ** ⇒ hệ thống được thiết kế quanh nguyên tắc **"chỉ nói khi chắc"** (đáp khi P(đúng) > 0.5, thực tế ngưỡng ≈ 0.6).
-
-## Kiến trúc
+The solution answers Vietnamese questions over a shop's CSV / Excel / SQLite files with a **canonical semantic layer + typed query plans + a deterministic rulebook library**. A small LLM only chooses *what* to compute. Every number is computed by code and logged.
 
 ```
-questions.jsonl ─┐
-data/<biz>/      ├─► ingest (đọc xlsx/csv/sqlite, dò header, bỏ dòng tổng, gộp sheet) ─► Canon (bảng `lines`/`orders` chuẩn + caps)
-README.md        │        schema/ (tagger cột, status 4 giá trị, quy đổi đơn vị, thẻ schema ≤1.5k token)
-rulebook.md      │
-calendar.csv  ───┘
-                          ┌─ (A) NLU luật  ──► QueryPlan ─┐
- câu hỏi + as_of ─────────┼─ (B) NLU LLM (JSON-guided) ──►├─► executor tất định theo rulebook ─► ứng viên "rule"/"plan"
-                          └─ (C) Code-gen: LLM viết pandas trên `dm` (N mẫu + 1 vòng sửa lỗi) ─► sandbox ─► ứng viên "code"
-                                                                                  │
-            bỏ phiếu (đồng thuận có trọng số) ─► đặc trưng ─► Calibrator (logistic) ─► đáp án | unanswerable | abstain
+/data (read-only) ─► loader ─► canonical layer ─► planner(s) ─► executor + rulebook library ─► fusion ─► /result
+                    (csv/xlsx/   (orders, lines,    rules (A0)    (exact arithmetic,          (agree /
+                     sqlite)      products, debt,   + LLM plan     rounding, ties,             precision
+                                  stock, …)          (JSON)         unanswerable gates)         order)
 ```
-* **timeparse.py** giải thời gian TẤT ĐỊNH (tuần T2–CN, "tháng này" cùng-số-ngày, Tết 23 Chạp–mùng 10, N ngày gần nhất…) rồi đưa vào prompt ⇒ LLM không tự tính lịch.
-* **`dm` (qa/dm_env.py)**: API nhỏ, đúng rulebook (đơn hợp lệ, kỳ, tìm tên, xếp hạng tie-break theo mã, builder đáp án). LLM chỉ viết 5–25 dòng.
-* **confidence.py**: đồng thuận giữa nguồn (luật/plan/N mẫu code), tỉ lệ chạy được, khớp type, cờ đáng ngờ → P(đúng). Ngưỡng riêng cho `unanswerable` (hiếm ~2%, cần đồng thuận cao).
-* **Học**: RFT (tự sinh code, chạy, so đáp án train, giữ chương trình đúng) → SFT QLoRA → hiệu chỉnh confidence trên doanh nghiệp giữ-out → few-shot truy hồi TF-IDF (không dùng model nhúng).
 
-## Cấu trúc repo
-| Thư mục | Nội dung |
-|---|---|
-| `datamate/ingest, schema, engine, timeparse.py, scoring.py, answer.py` | lõi dữ liệu + metric + chấm điểm cục bộ (đã có sẵn từ trước) |
-| `datamate/qa/` | `rule_nlu`, **`nlu_llm`**, **`codegen`**, **`prompts`**, **`dm_env`**, **`confidence`**, `sandbox`, `retrieval` |
-| `datamate/pipeline.py`, `cli.py`, `config.py` | điều phối, CLI (`predict/eval/check/schema/params`), cấu hình YAML |
-| `training/` | `rft_sample`, `build_fewshot`, `build_sft`, `sft_lora`, `merge_lora`, `calibrate` |
-| `notebooks/` | 1 Colab (dev/suy luận) + 3 Kaggle (RFT, SFT, calibrate/export) — sinh bởi `scripts/make_notebooks.py` |
-| `docker/`, `predict.sh` | Dockerfile, `predict.sh`, hướng dẫn build/test |
-| `AGENT_PROMPTS.md` | prompt giao việc cho coding-agent để hoàn thiện/nâng cấp từng phần |
-| `KNOWN_FAILURES.md` | lỗi đã biết, số đo hiện có, hướng sửa |
-| `tests/` | 16 test (mock LLM, sandbox, confidence, chuỗi huấn luyện) — `python -m pytest -q` |
+## 1. Approach
 
-## Chạy nhanh
+1. **Reading data** (`src/datamate/loader.py`, `canon.py`, `canon_ext.py`)
+   - Every file and sheet is read with its header row detected below title rows. Interleaved subtotal rows ("Tổng ngày…", "Cộng") are dropped.
+   - Each table gets a **role** (sales lines, orders, payments, products, customers, conversions, purchases, stock, price history, lots, …). Roles come from identifier value patterns (`ORD…`, `PAY…`, `PN…`, `KH…`, `SP…`) and role-specific header synonyms.
+   - **Reading rules** from rulebook §8 are applied once, in code:
+     - fill-down of blank order-level cells within an order;
+     - identical lines of the same order count once;
+     - 4 canonical statuses;
+     - walk-in customers;
+     - a year missing from a date is taken from the sheet;
+     - unit conversions from tables or the README.
+   - Cells are parsed individually: `84,000`, `105.000đ`, `1386k`, `3,1tr`, `1tr440`, Excel serials (also as text), `1 thg 3 2025`, `d/m` plus the sheet year.
+2. **Planning**
+   - **A0, the rule planner** (`planner_rules.py`, `planner_ext.py`): accent and Telex repair, slang and dialect, symbolic periods, and catalogue entity linking. It emits a typed plan, or nothing when unsure.
+   - **The LLM planner** (`planner_llm.py`, `llm.py`): Qwen3-14B on vLLM emits the *same* plan format as JSON, under a JSON schema, with greedy decoding.
+     - Entity mentions in the plan are text and are resolved deterministically.
+     - Few-shot examples come from 2,692 **execution-verified** train plans retrieved by BM25. Examples from the business being answered are never used.
+     - The prompt also carries the relevant rows of the split's rulebook, the deterministically extracted periods, and the 8 catalogue names nearest to the question.
+   - **Pass 2:** Qwen3 *thinking* mode, only for questions still without an answer.
+   - LLM plans are post-processed deterministically: periods are repaired from the question text, and concept guards veto plans that contradict the question's vocabulary (ID-17). Few-shot examples are written in the schema's key order, because guided decoding only accepts that order.
+   - **Pass 3 (off by default):** guarded **code generation** (`codegen.py`). It gave no accepted answer on train.
+3. **Executing** (`execute.py`, `library.py`, `library_ext.py`)
+   - The plan is run by the rulebook library: revenue variants, orders, cancellations, AOV, growth, share, rankings (ties broken by code), peaks, shifts, debt as of a date, purchases, stock, selling price, price-increase effect and unsold items.
+   - Rounding is half-up. Output formats follow rulebook §9.
+4. **Choosing the answer** (`run.py::fuse`)
+   - If the rule and LLM answers agree, that answer is given.
+   - Otherwise the precision-ordered policy in `configs/inference_config.yaml` applies.
+   - **Unanswerable** is emitted only when:
+     - the period is fully outside the data range;
+     - the question is subjective or needs external knowledge; or
+     - the needed concept does not appear in any raw column or the README.
+   - Execution errors and unmapped concepts lead to **abstain**, never to "unanswerable".
+5. **Logs** (`/result/logs/questions.jsonl`, one JSON record per question)
+   - `id`, `answer`, `elapsed_ms`, `thinking`.
+     - `thinking` is the model reasoning exactly as generated; it is `null` in the default non-thinking mode, or when no model was called.
+   - `code`: the library entry point that ran.
+   - `inputs`: the data directory, `as_of_date` and the executed plan.
+   - `output`: an execution trace listing each library function with its inputs and output.
+   - Also logged: both candidate plans and answers, the fusion decision, and the raw LLM output.
+   - `run_info.json` and `gpu_info.txt` record the run configuration and the hardware.
+
+## 2. Models
+
+| Name | Source (fixed revision) | Original release | Licence | Parameters | Use |
+|---|---|---|---|---|---|
+| Qwen3-14B | https://huggingface.co/Qwen/Qwen3-14B/tree/40c069824f4251a91eefaf281ebe4c544efd3e18 | 2025-04-27 (HF repo creation) | Apache-2.0 | 14,768,307,200 | query planner (JSON plans), bf16, tensor parallel 2 |
+
+- **Total inference parameters: 14.77 B (≤ 15 B).** No embedding, reranker or classifier models are used.
+- **Runtime fallback:** the *same* checkpoint, quantised to FP8 on the fly by vLLM on one GPU. If that also fails, the rule planner runs alone with no model.
+- File checksums are in `models/MANIFEST.json`, written by `tools/download_models.py`.
+
+## 3. Data
+
+- **Sources:** the provided train split (3,000 questions, 30 businesses), copied unmodified to `training_code/data/train`.
+- **Public and private test data are never used** for training, few-shot pools or rule mining (Rule 6). The public test was only run to check for crashes and coverage; it has no labels.
+- **Generated data (from train only):**
+  - `src/datamate/resources/fewshot_pool.jsonl`: 2,692 plans whose executed answers match the train answers.
+  - `lexicon.txt` and `generic_words.txt`: word lists for Telex repair and the safety check.
+  - Generators are in `training_code/data_generation/`; checksums are in `training_code/data_manifest.json`.
+- **No model training or fine-tuning was performed.** No API-generated data was used.
+
+## 4. Running
+
 ```bash
-pip install -r requirements.txt
-export DM_DATA=/path/to/dir_containing_train_and_public_test
-python -m pytest -q                                                     # kiểm tra môi trường
-python -m datamate predict --split $DM_DATA/train --out out/rules --config configs/rules_only.yaml --biz biz_101 --eval   # chỉ-luật, CPU
-python -m datamate predict --split $DM_DATA/public_test --out out/pub --config configs/colab_t4.yaml                      # có LLM
-python -m datamate check --pred out/pub/submission.jsonl --split $DM_DATA/public_test
+bash /code/predict.sh        # no arguments; reads /data, writes /result/submission.jsonl and /result/logs/
 ```
 
-## Chọn nền tảng: **Kaggle để huấn luyện, Colab để dev**
-| | Colab (free) | Kaggle |
-|---|---|---|
-| GPU | 1×T4, phiên ngắt bất định | **2×T4 hoặc P100**, 30 GPU-giờ/tuần, phiên ≤ 12h, lưu output |
-| Phù hợp | vòng lặp dev ngắn, sinh submission nhỏ, debug prompt | RFT nhiều giờ, QLoRA, calibrate (cần chạy lâu, ổn định) |
-Quy trình: `01` (Colab, ngày thường) → `02` RFT → `03` SFT → `04` merge+calibrate+export (Kaggle) → build Docker ở máy có 2×5090/CUDA 12.8.
-Lưu ý T4/P100 **không có bf16** (dùng fp16) và có thể không chạy vLLM mới nhất → `colab_t4_hf.yaml` là đường dự phòng.
+`predict.sh` does the following:
 
-## Khai báo mô hình (Rule 2 — bắt buộc ghi trong README)
-| Vai trò | Model | Tham số | Ghi chú |
+1. Records GPU and topology information.
+2. Sets `NCCL_P2P_DISABLE=1` only if some GPU pair reports no peer-to-peer access.
+3. Runs `python -m datamate.run` with fixed configs (`configs/*.yaml`), trying profiles in order:
+   1. bf16, tensor parallel chosen automatically for the visible GPUs (`src/datamate/gpu.py`; the largest valid TP: TP=2 on 2×RTX 5090, TP=4 on 4×L4);
+   2. FP8 using the same weights;
+   3. rules only.
+4. Always leaves a submission file covering every question.
+
+Each answer is written and fsync'ed immediately. A 5.5 h guard writes abstains for anything left.
+
+**Development and evaluation:**
+
+```bash
+PYTHONPATH=src python -m datamate.run --data data/train --out runs/train --planner rules --cache .cache
+python eval/evaluate.py runs/train/submission.jsonl --log runs/train/logs/questions.jsonl   # official PA + breakdowns
+python -m pytest -q tests/                                                                   # unit, property, metamorphic
+```
+
+**Offline installation** (no internet, e.g. Kaggle competition notebooks): see `offline/README.md`. It covers the wheel bundles, the lock files and the exact `pip install --no-index` commands.
+
+## 5. Folder layout
+
+| Path | Content |
+|---|---|
+| `/code/predict.sh` | entry point |
+| `/code/src/datamate/` | inference code; `resources/` holds the few-shot pool and word lists |
+| `/code/configs/` | `model_config.yaml`, `runtime_config.yaml`, `inference_config.yaml` (all defaults fixed) |
+| `/code/models/` | Qwen3-14B weights, tokenizer, config; `MANIFEST.json` |
+| `/code/training_code/` | data-generation code, train data, logs, `data_manifest.json`, README |
+| `/code/tools/` | model download, build preparation, GPU / NCCL checks, vLLM benchmark, validation, reproducibility check |
+| `/code/tests/` | unit, property, metamorphic and synthetic-business tests |
+
+## 6. Measured results (as of 2026-11-10)
+
+| Setting | PA | Correct / wrong / abstain | Note |
 |---|---|---|---|
-| LLM duy nhất (NLU + code-gen) | **Qwen/Qwen3-8B** (mặc định) + LoRA SFT đã **merge** | **≈ 8.2B** | Apache-2.0, công bố 04/2025 (trước 01/10/2026) |
-| (tuỳ chọn thay thế) | Qwen/Qwen3-14B + LoRA merge | ≈ 14.8B | sát trần 15B — chỉ dùng nếu đủ thời gian 6h |
-| Truy hồi few-shot/rulebook | TF-IDF (scikit-learn) | 0 (không phải neural) | không cần model nhúng/reranker |
-
-**Tổng tham số lúc suy luận: ≈ 8.2B ≤ 15B** (kiểm bằng `python -m datamate params models/datamate-sft`). Không gọi API ngoài, không tải gì lúc chạy (`HF_HUB_OFFLINE=1`, `--network none`).
-> Nếu đổi model: phải công bố trọng số **trước 01/10/2026**, giấy phép cho phép, tổng ≤ 15B (MoE tính đủ). Cập nhật bảng trên.
-
-## Tuân thủ luật
-* Không hard-code đáp án/ID doanh nghiệp: logic chỉ dựa vào schema/README/rulebook của split (rulebook đọc lại theo từng split).
-* Không dùng public/private test để huấn luyện hay few-shot; dev-biz giữ-out khỏi SFT/few-shot/calibration-fit-leak (xem notebook 02–04).
-* Log từng câu: `/result/logs/questions.jsonl` (id, đáp án, thời gian, ứng viên, code sinh ra, đặc trưng confidence).
-* Thời gian: `time_budget_s=19800` (5h30) — hết giờ thì các câu còn lại ghi `abstain`; submission ghi tăng dần theo từng lô.
-* Tái lập (|ΔPA| ≤ 0.03): seed cố định, mẫu đầu T=0, bỏ phiếu đa số; mẫu T>0 dùng seed cố định.
+| Train, rule planner only (CPU) | **0.923** | 2779 / 10 / 211 | **In-sample**: rules were developed on train, so this overstates generalisation. Identical in Python 3.13 / pandas 3.1 without calamine |
+| Public, rule planner only (CPU) | not scorable locally | 70% answered | coverage drop shows the business-type shift |
+| Train, hybrid, Qwen3-14B (4×L4, Kaggle run) | 0.932 | 2854 / 59 / 87 | few-shots never from the same business (EXP-KAGGLE-03) |
+| Train, hybrid, same recorded LLM texts + new post-processing (ID-17) | **0.953** | 2873 / 15 / 112 | `eval/replay_llm.py`; guards are in-sample. The schema-order fix needs a GPU rerun |
+| Public, hybrid (replayed) | not scorable locally | 85% answered | `submissions/public_hybrid_replay_20261110.jsonl` |
+| 2×RTX 5090 timing / determinism | not yet measured | — | `tools/docker_validate.sh`, `tools/bench_vllm.py` |

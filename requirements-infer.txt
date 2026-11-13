@@ -1,4 +1,0 @@
-# Suy luận trong Docker. Blackwell (RTX 5090) cần CUDA>=12.8 và torch/vllm build tương ứng (xem Dockerfile).
-vllm>=0.10.2
-transformers>=4.51
-safetensors>=0.4
