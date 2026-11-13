@@ -70,8 +70,8 @@ def count_threshold(n: str, noun: str = "don"):
 GUARDS = [
     ("debt", r"\bno\b|cong no|mua chiu|ghi no|tra no|thu no|tuoi no|tra gop|(?<!lai )(?<!loi )\bgop thang|ky gop|da gop|con thieu|chua tra|thieu tien"),
     ("purchase", r"\bnhap\b|nha cung cap|phieu nhap|\bncc\b"),
-    ("price_effect", r"tang gia|doi gia|len gia|giam gia tu|ha gia"),
-    ("price", r"gia ban|don gia|gia bao nhieu|gia mot|gia 1\b|ban gia"),
+    ("price_effect", r"\b(tang|doi|len) gia\b|giam gia tu|\bha gia\b"),
+    ("price", r"gia ban|\bdon gia\b(?! tri)|(?<!tri )gia bao nhieu|gia mot\b|gia 1\b|ban gia"),
     ("stock", r"\bkho\b|ton cuoi|het hang|con hang|\bcon (lai )?(may|bao nhieu)|\bton\b(?= (bao|may|duoc|kho|cuoi|nhieu|lai))"),
     ("expiry", r"het han|han dung|han su dung|\blo\b|date"),
     # gross profit ("lãi gộp", "lời nhiều nhất") and net profit are planned above; other profit / cost words are not
@@ -174,7 +174,8 @@ def filters_from(n: str, ctx: Ctx, allow=("products", "category", "pay", "channe
     f = {}
     lk = ctx.linker
     if "rx" in allow:
-        if re.search(r"khong ke don|khong can don|khong theo don|khong can toa|otc", n):
+        if re.search(r"khong ke don|khong can don|khong theo don|khong can toa|otc|"
+                     r"(tru|ngoai|bo|khong tinh|khong ke) (cac )?(thuoc )?ke don", n):
             f["rx"] = False
         elif re.search(r"ke don|theo don|can don|thuoc theo toa|ke toa", n):
             f["rx"] = True
@@ -257,6 +258,20 @@ def filters_from(n: str, ctx: Ctx, allow=("products", "category", "pay", "channe
     return f
 
 
+def _has_categories(B) -> bool:
+    for df in (B.lines, B.products):
+        if df is not None and "category" in df and df["category"].notna().any():
+            return True
+    return False
+
+
+def _has_address(B) -> bool:
+    for df in (B.lines, B.orders, B.customers):
+        if df is not None and "address" in df and df["address"].notna().any():
+            return True
+    return False
+
+
 def clean(f):
     return {k: v for k, v in f.items() if not k.startswith("__")}
 
@@ -331,6 +346,26 @@ def _plan(question: str, ctx: Ctx):
     if re.search(r"lieu dung|uong may vien|cach dung|tac dung phu|chong chi dinh", n):
         return done({"op": "unanswerable", "reason": "Cần kiến thức bên ngoài dữ liệu"})
 
+    # ---------------------------------------------------------------- information the shop does not record (RB §7)
+    from .canon import concept_recorded
+    if re.search(r"\bkhach (hang )?(nha |o |nha o |tai |song o |song tai |dia chi )?(o )?(duong|pho) [a-z]|\bdia chi\b", n) or \
+            re.search(r"[Kk]hách (hàng )?(nhà |sống )?ở [A-ZĐ][a-zà-ỹ]+ [A-ZĐ]", question):
+        if not _has_address(ctx.B) and not concept_recorded(ctx.B, "address"):
+            return done({"op": "unanswerable", "reason": "Dữ liệu không ghi địa chỉ khách"})
+        return None, notes
+    if re.search(r"\b(huy|tra (hang|lai|mon|do|ve))\b", n) and re.search(
+            r"\bvi (sao|ly do|li do|bi|mon|hang|giao|goi|mua|khach|loi|nham|chat|het|doi|san pham|sp|dat)\b|\bly do\b|\bli do\b|\bnguyen nhan\b", n):
+        if not concept_recorded(ctx.B, "reason"):
+            return done({"op": "unanswerable", "reason": "Dữ liệu không ghi lý do huỷ, trả hàng"})
+        return None, notes
+
+    # ---------------------------------------------------------------- net profit of a month (RB §5), peak hour (RB §3)
+    if re.search(r"lai rong|loi rong|loi that|lai that|(tru|tru het|tru xong) (het )?chi phi", n) and P is not None \
+            and not re.search(r"\bmon\b|mat hang|san pham|\bnao\b", n):
+        return done({"op": "value", "metric": "net_profit", "period": P})
+    if re.search(r"gio cao diem|(dong khach|dat khach|nhieu don) nhat (vao |la |luc )?(may|khung) gio|(may|khung) gio .*(dong khach|dat khach|nhieu don) nhat", n) and P is not None:
+        return done({"op": "argtime", "metric": "orders", "grain": "hour", "mode": "peak_hour", "period": P, "order": "desc"})
+
     from .domain import plan_domain
     try:
         ir_dom = plan_domain(n, ps, ctx)
@@ -351,8 +386,11 @@ def _plan(question: str, ctx: Ctx):
     ir_ext = plan_ext(n, ps, ctx)
     if ir_ext is not None:
         return done(ir_ext)
+    # a word of an item name ("rau củ kho quẹt", "khô mực") is no stock / profit cue
+    _pk, _ptxt = ctx.linker.products(getattr(ctx, "qraw", n))
+    n_g = n.replace(_ptxt, " ") if _pk and _ptxt and _ptxt in n else n
     for name, rx in GUARDS:
-        if re.search(rx, n):
+        if re.search(rx, n_g):
             notes["guard"] = name
             return None, notes
 
@@ -431,6 +469,13 @@ def _plan(question: str, ctx: Ctx):
                 parts.append({"op": "value", "metric": "revenue", "period": P, "filters": {"channel": vals}})
             return done({"op": "multi", "parts": parts})
 
+    # ---------------------------------------------------------------- orders that contain an item of a group
+    if re.search(r"\b(may|bao nhieu) (don|hoa don|bill)\b.{0,30}\bco (it nhat )?(mot|1|mat hang|mon|san pham|hang)\b", n) \
+            and re.search(r"\bnhom\b", n) and not threshold(n):
+        f = clean(filters_from(n, ctx, allow=("category",)))
+        if f.get("category"):
+            return done({"op": "value", "metric": "orders", "period": P, "filters": f})
+
     # ---------------------------------------------------------------- counts with thresholds
     if re.search(r"(may|bao nhieu|nhieu|so) ngay", n) and re.search(r"doanh thu|ban duoc", n):
         th = threshold(n)
@@ -500,12 +545,14 @@ def _plan(question: str, ctx: Ctx):
               "order": "asc" if asc else "desc", "single": k is None}
         return done(ir)
     if (superl or k) and re.search(r"nhan vien|nguoi ban|\btho\b", n):
-        metric = "orders" if re.search(r"nhieu don|so don", n) else ("days" if "nhieu ngay" in n else "revenue")
+        # RB: "thợ làm nhiều nhất" = most slips (lượt xe), "chăm chỉ nhất" = most working days
+        metric = "orders" if re.search(r"nhieu don|so don|nhieu phieu|nhieu (luot|nuot)|(lam|sua|nhan) nhieu (xe|phieu|luot)", n) \
+            else ("days" if re.search(r"nhieu ngay|cham chi", n) else "revenue")
         return done({"op": "top", "entity": "staff", "metric": metric, "period": P, "k": k or 1, "order": "desc",
                      "single": k is None})
     if (superl or k) and re.search(r"mat hang|san pham|\bhang\b|\bmon\b|\bsp\b|\bthuoc\b|\bloai\b|\bmon an\b|\bdo uong\b", n) and \
-            re.search(r"ban chay|chay nhat|ban (duoc )?nhieu|hot|ban cham|ban it|loi nhat|lai nhat|doanh thu|thu ve|ua chuong|nhieu don|nhieu tien|ban dat", n):
-        if re.search(r"loi nhat|lai nhat|lai gop", n):
+            re.search(r"ban chay|chay nhat|ban (duoc )?nhieu|hot|ban cham|ban it|loi nhat|lai nhat|loi nhieu|lai nhieu|cho loi|lai gop|loi gop|doanh thu|thu ve|ua chuong|nhieu don|nhieu tien|ban dat", n):
+        if re.search(r"loi nhat|lai nhat|lai gop|loi gop|loi nhieu|lai nhieu|cho loi", n):
             metric = "gross_profit"
         elif re.search(r"doanh thu|nhieu tien|thu ve", n):
             metric = "revenue"

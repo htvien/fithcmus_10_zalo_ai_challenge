@@ -546,6 +546,9 @@ def resolve_plan(tp: dict, B, today=None, linker: Linker | None = None) -> tuple
     if "periods" in ir:
         ir["periods"] = [_clean_period(p) for p in ir["periods"]]
 
+    def _has_col(B, c):
+        return any(df is not None and c in df and df[c].notna().any() for df in (B.lines, B.orders, B.products))
+
     def fix_filters(f):
         if not f:
             return {}
@@ -568,13 +571,19 @@ def resolve_plan(tp: dict, B, today=None, linker: Linker | None = None) -> tuple
                 c = linker.category(fold(v)) or linker.categories.get(key(v))
                 if c:
                     out["category"] = c
+                elif not _has_col(B, "category"):
+                    out["category"] = v   # the shop records no item group: the library answers unanswerable (RB §7)
                 else:
                     probs.append(f"category '{v}' not found")
             elif k == "channel":
                 vals = [kv for kv in (key(x) for x in (B.lines if B.lines is not None else B.orders)["channel"].dropna().unique())
                         if key(v) in kv or kv in key(v)] if (B.lines is not None and "channel" in B.lines) else []
+                if not vals and B.lines is not None and "channel" in B.lines:
+                    vals = _channel_synonyms(v, B)
                 if vals:
                     out["channel"] = vals
+                elif not _has_col(B, "channel"):
+                    out["channel"] = v    # no sales channel recorded: unanswerable (RB §7)
                 else:
                     probs.append(f"channel '{v}' not found")
             elif k == "staff":
@@ -661,3 +670,26 @@ def parse_json(text: str):
             except Exception:
                 return None
     return None
+
+
+# channel names a question uses for the values a shop writes ("sàn TMĐT" = "sàn thương mại điện tử" = Shopee ...)
+_CHANNEL_SYN = [
+    (r"san|tmdt|thuong mai dien tu|shopee|lazada|tiki|tiktok|online", r"san|tmdt|thuong mai dien tu|shopee|lazada|tiki|tiktok"),
+    (r"tai quay|tai cho|tai tiem|tai cua hang|truc tiep|store|offline|quay", r"tai quay|tai cho|tai tiem|tai cua hang|truc tiep|tai shop|store|offline"),
+    (r"dien thoai|goi dien|phone|hotline", r"dien thoai|goi dien|phone|hotline"),
+    (r"zalo", r"zalo"), (r"facebook|\bfb\b|fanpage|messenger", r"facebook|\bfb\b|fanpage|messenger"),
+    (r"grab|shopeefood|be\b|gojek|app giao", r"grab|shopeefood|gojek|app"),
+]
+
+
+def _channel_synonyms(v, B):
+    from .text import fold, key
+    q = fold(str(v))
+    vals = [key(x) for x in B.lines["channel"].dropna().unique()]
+    for qp, vp in _CHANNEL_SYN:
+        if re.search(qp, q):
+            hit = [kv for kv in vals if re.search(vp, kv)]
+            if len(hit) >= 1:
+                return hit
+    return []
+

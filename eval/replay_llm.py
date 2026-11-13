@@ -74,6 +74,13 @@ for e in L:
         a3, ir3, p3 = plan_from_text(e.get("llm3_raw"), {}, B, today, log, "llm3", cal, hints)
         if not p3:
             ans, d = vote(ans, d, e.get("answer_rules"), a1, a3, pol, norm=e.get("norm"), ir0=e.get("plan_rules"), ir1=ir1, ir3=ir3)
+    if e.get("rw_raw") is not None:     # ID-26 rewrite voter: the rule planner on the logged rewrite
+        from datamate.rewrite import rw_vote
+        from datamate.run import rules_on_rewrite
+        a0r, ir0r = rules_on_rewrite({"id": e["id"], "question": e["question"], "as_of_date": e["as_of_date"],
+                                      "business_id": e["business_id"]}, e["rw_raw"], B, cal, log)
+        ans, d = rw_vote(ans, d, a0r, ir0r, a1, a3 if e.get("llm3_raw") is not None and not p3 else None,
+                         e.get("norm"), pol)
     ac = e.get("answer_codegen")
     if ans["type"] == "abstain" and ac is not None and ac["type"] != "unanswerable" and pol.get("accept_codegen"):
         ans, d = ac, "codegen"

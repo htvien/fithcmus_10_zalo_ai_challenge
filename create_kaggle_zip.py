@@ -14,6 +14,8 @@ EXCLUDE_DIRS = {
     "output",
     "models",
     "result",
+    "results",
+    "v1",
     "submission",
     ".system_generated",
     "scratch",
@@ -34,6 +36,8 @@ def should_exclude(rel_path: str) -> bool:
         if p in EXCLUDE_DIRS:
             return True
     if Path(rel_path).suffix in EXCLUDE_EXTS:
+        return True
+    if rel_path in ("submission.jsonl", "submission_public_hybrid.jsonl"):
         return True
     return False
 

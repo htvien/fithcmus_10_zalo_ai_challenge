@@ -74,7 +74,7 @@ def plan_ext(n: str, ps, ctx):
                 return {"op": "avg_pur_price", "period": P, "products": prods, "unit": _unit(n)}
             return None
         if re.search(r"nha cung cap|\bncc\b", n) and P:
-            if re.search(r"chinh|chu luc|nhieu phieu|nhieu lan", n):
+            if re.search(r"nha cung cap chinh|chu luc|nhieu phieu|nhieu lan", n):
                 return {"op": "top_supplier", "period": P, "count": True}
             if re.search(r"nhieu (tien )?nhat|cao nhat|lon nhat", n):
                 return {"op": "top_supplier", "period": P, "count": False}
@@ -87,12 +87,15 @@ def plan_ext(n: str, ps, ctx):
     if re.search(r"\bno\b|cong no|con thieu|mua chiu|ghi no|tra no|thu no|tuoi no", n):
         if re.search(r"tra gop|gop thang|ky gop|qua han", n):
             return None
-        if re.search(r"no them|ghi no them|mua chiu them|tra (no )?(duoc|dc)|tra no|thu no|thu duoc|tra bot no|thu hoi", n) and P and P["kind"] not in ("day",):
+        if re.search(r"no them|ghi no them|mua chiu them|tra (no )?(duoc|dc)|tra no|thu no|thu duoc|tra bot|thu hoi", n) and P and P["kind"] not in ("day",):
             cust = filters_from(n, ctx, allow=("customers",)).get("customers")
-            if re.search(r"\bkhach\b", n) and not cust:
+            # "khách <Tên>" that cannot be linked: not the whole shop. "khách trả nợ", "khách mua chịu": the whole shop
+            mk = re.search(r"\bkhach (?:hang )?([a-z]+)", n)
+            if mk and not cust and mk.group(1) not in ("tra", "no", "mua", "con", "da", "ghi", "thanh", "dong", "gop",
+                                                        "cho", "duoc", "dc", "le", "quen", "si", "thieu", "chi", "noi"):
                 return None
             parts = []
-            for m in re.finditer(r"no them|mua chiu them|tra (?:no )?(?:duoc|dc)|tra bot no|tra no|thu (?:duoc )?no|thu no|thu hoi", n):
+            for m in re.finditer(r"no them|mua chiu them|tra (?:no )?(?:duoc|dc)|tra bot(?: no)?|tra no|thu (?:duoc )?no|thu no|thu hoi", n):
                 w = "new" if ("them" in m.group(0)) else "repaid"
                 if w not in parts:
                     parts.append(w)
@@ -100,7 +103,7 @@ def plan_ext(n: str, ps, ctx):
                 return None
             return {"op": "debt_flow", "period": P, "customers": cust, "parts": parts}
         X = state_date(n, ctx).isoformat()
-        if re.search(r"(bao nhieu|may|so) khach", n):
+        if re.search(r"(bao nhieu|may|so|dem) (khach|nguoi)|(bao nhieu|may|nhieu|mi) (nguoi|ngui)\b", n):
             return {"op": "debt", "mode": "n_customers", "date": X}
         km = re.search(r"(?:top )?(\d{1,2}) (?:khach|nguoi)", n)
         if km or re.search(r"khach nao .*nhieu nhat|ai no nhieu nhat|no nhieu nhat", n):
@@ -179,7 +182,10 @@ def plan_ext(n: str, ps, ctx):
         return ir
 
     # ------------------------------------------------------------------ stock
-    if re.search(r"\bkho\b|ton cuoi|het hang|con hang|\bcon (lai )?(may|bao nhieu)|\bton\b(?= (bao|may|duoc|kho|cuoi|nhieu|lai))", n):
+    # an item name with "kho" in it ("rau củ kho quẹt", "khô mực") is no stock cue
+    _pk, _ptxt = ctx.linker.products(getattr(ctx, "qraw", n))
+    n_s = n.replace(_ptxt, " ") if _pk and _ptxt and _ptxt in n else n
+    if re.search(r"\bkho\b|ton cuoi|het hang|con hang|\bcon (lai )?(may|bao nhieu)|\bton\b(?= (bao|may|duoc|kho|cuoi|nhieu|lai))", n_s):
         if re.search(r"het han|han dung|han su dung", n):
             return None
         X = state_date(n, ctx).isoformat()
@@ -189,7 +195,14 @@ def plan_ext(n: str, ps, ctx):
         if not prods:
             return None
         split = re.search(rf"(?:may|bao nhieu) ({UNIT_WORDS})(?: [0-9a-z]+)? (?:chan|nguyen)", n)
+        if not split and re.search(r"\b(chan|nguyen)\b", n) and re.search(r"\ble\b", n):
+            # "bao nhiêu hộp <tên hàng có '20 viên'> nguyên và bao nhiêu vỉ lẻ": the unit asked first is the big one
+            split = re.search(rf"(?:may|bao nhieu|duoc) ({UNIT_WORDS})\b", n) or re.search(rf"\b({UNIT_WORDS}) (?:chan|nguyen)\b", n)
         if split:
-            return {"op": "stock", "mode": "split", "date": X, "products": prods, "big": split.group(1)}
+            ir = {"op": "stock", "mode": "split", "date": X, "products": prods, "big": split.group(1)}
+            sm = re.search(rf"(?:may|bao nhieu) ({UNIT_WORDS}) le\b", n)
+            if sm and sm.group(1) != split.group(1):
+                ir["small"] = sm.group(1)
+            return ir
         return {"op": "stock", "mode": "qty", "date": X, "products": prods, "unit": _unit(n)}
     return None
