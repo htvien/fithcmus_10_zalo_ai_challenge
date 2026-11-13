@@ -1,0 +1,43 @@
+# Cấu hình huấn luyện LoRA cho Qwen3-14B trên hệ thống 4 x NVIDIA L4 (96GB VRAM)
+# Được thiết kế chuẩn cho Zalo AI Challenge: tự động merge trọng số, tổng tham số = 14.77B (<= 15B)
+
+model:
+  base_model_name_or_path: "Qwen/Qwen3-14B"
+  torch_dtype: "bfloat16"
+  load_in_4bit: true             # QLoRA 4-bit giúp tiết kiệm VRAM tối đa, chạy êm ái trên 4 GPU L4
+  bnb_4bit_compute_dtype: "bfloat16"
+  bnb_4bit_quant_type: "nf4"
+  bnb_4bit_use_double_quant: true
+
+lora:
+  r: 16                          # Rank LoRA vừa đủ tinh chỉnh logic JSON
+  lora_alpha: 32
+  lora_dropout: 0.05
+  target_modules:
+    - "q_proj"
+    - "k_proj"
+    - "v_proj"
+    - "o_proj"
+    - "gate_proj"
+    - "up_proj"
+    - "down_proj"
+  bias: "none"
+  task_type: "CAUSAL_LM"
+
+training:
+  output_dir: "./output/qwen3_14b_lora"
+  merged_output_dir: "./models/Qwen3-14B-DataMate"
+  num_train_epochs: 3
+  per_device_train_batch_size: 4  # 4 x 4 GPU = effective batch size 16
+  gradient_accumulation_steps: 2  # Total batch size = 32
+  learning_rate: 0.0002
+  lr_scheduler_type: "cosine"
+  warmup_ratio: 0.05
+  weight_decay: 0.01
+  logging_steps: 10
+  save_strategy: "epoch"
+  evaluation_strategy: "no"
+  bf16: true
+  max_seq_length: 2048
+  gradient_checkpointing: true
+  optim: "paged_adamw_8bit"
