@@ -42,3 +42,4 @@ WORKDIR /code
 
 # 5. Entrypoint mặc định khi Ban tổ chức chạy
 CMD ["/bin/bash", "/code/predict.sh"]
+

@@ -13,15 +13,22 @@ from pathlib import Path
 import torch
 import yaml
 from datasets import Dataset
-from peft import LoraConfig, get_peft_model, prepare_model_for_kbit_training
+from peft import LoraConfig, get_peft_model
 from transformers import (
     AutoModelForCausalLM,
     AutoTokenizer,
-    BitsAndBytesConfig,
     DataCollatorForSeq2Seq,
     Trainer,
     TrainingArguments,
 )
+
+try:
+    from peft import prepare_model_for_kbit_training
+    from transformers import BitsAndBytesConfig
+    import bitsandbytes
+    HAS_BNB = True
+except ImportError:
+    HAS_BNB = False
 
 
 def load_dataset_from_jsonl(path: str, tokenizer, max_seq_length: int = 2048):
@@ -80,24 +87,35 @@ def run_training(config_path: str, data_path: str):
     if tokenizer.pad_token is None:
         tokenizer.pad_token = tokenizer.eos_token
 
-    compute_dtype = getattr(torch, model_cfg.get("bnb_4bit_compute_dtype", "bfloat16"))
-    bnb_config = BitsAndBytesConfig(
-        load_in_4bit=model_cfg.get("load_in_4bit", True),
-        bnb_4bit_quant_type=model_cfg.get("bnb_4bit_quant_type", "nf4"),
-        bnb_4bit_compute_dtype=compute_dtype,
-        bnb_4bit_use_double_quant=model_cfg.get("bnb_4bit_use_double_quant", True),
-    )
+    compute_dtype = getattr(torch, model_cfg.get("bnb_4bit_compute_dtype", "bfloat16"), torch.bfloat16)
+    use_4bit = model_cfg.get("load_in_4bit", True) and HAS_BNB
 
-    print("--> Đang tải mô hình nền tảng...")
-    model = AutoModelForCausalLM.from_pretrained(
-        model_cfg["base_model_name_or_path"],
-        quantization_config=bnb_config,
-        device_map="auto",
-        trust_remote_code=True,
-        torch_dtype=compute_dtype,
-    )
-
-    model = prepare_model_for_kbit_training(model, use_gradient_checkpointing=train_cfg.get("gradient_checkpointing", True))
+    if use_4bit:
+        print("--> Sử dụng chế độ QLoRA 4-bit (bitsandbytes NF4)...")
+        bnb_config = BitsAndBytesConfig(
+            load_in_4bit=True,
+            bnb_4bit_quant_type=model_cfg.get("bnb_4bit_quant_type", "nf4"),
+            bnb_4bit_compute_dtype=compute_dtype,
+            bnb_4bit_use_double_quant=model_cfg.get("bnb_4bit_use_double_quant", True),
+        )
+        model = AutoModelForCausalLM.from_pretrained(
+            model_cfg["base_model_name_or_path"],
+            quantization_config=bnb_config,
+            device_map="auto",
+            trust_remote_code=True,
+            torch_dtype=compute_dtype,
+        )
+        model = prepare_model_for_kbit_training(model, use_gradient_checkpointing=train_cfg.get("gradient_checkpointing", True))
+    else:
+        print(f"--> Sử dụng chế độ LoRA thuần {compute_dtype} trên 4 GPU L4 (96GB VRAM, không cần bitsandbytes)...")
+        model = AutoModelForCausalLM.from_pretrained(
+            model_cfg["base_model_name_or_path"],
+            device_map="auto",
+            trust_remote_code=True,
+            torch_dtype=compute_dtype,
+        )
+        if train_cfg.get("gradient_checkpointing", True):
+            model.gradient_checkpointing_enable()
 
     peft_config = LoraConfig(
         r=lora_cfg["r"],
