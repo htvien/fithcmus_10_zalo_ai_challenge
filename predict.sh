@@ -1,9 +1,12 @@
 #!/usr/bin/env bash
 # DataMate entry point: /data -> /result/submission.jsonl + /result/logs/.  No arguments, no network.
 set -uo pipefail
-CODE=/code
-DATA=/data
-OUT=/result
+CODE="${CODE:-$(cd "$(dirname "$0")" && pwd)}"
+DATA="${1:-/data}"
+OUT="${2:-/result}"
+if [[ "$OUT" == *.jsonl ]]; then
+    OUT="$(dirname "$OUT")"
+fi
 mkdir -p "$OUT/logs"
 export PYTHONPATH="$CODE/src" HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 VLLM_WORKER_MULTIPROC_METHOD=spawn \
        TOKENIZERS_PARALLELISM=false PYTHONHASHSEED=0 TMPDIR=/tmp VLLM_USE_FLASHINFER_SAMPLER=0
