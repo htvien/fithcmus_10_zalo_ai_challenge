@@ -73,8 +73,8 @@ def plan_ext(n: str, ps, ctx):
             if prods:
                 return {"op": "avg_pur_price", "period": P, "products": prods, "unit": _unit(n)}
             return None
-        if re.search(r"nha cung cap", n) and P:
-            if re.search(r"nha cung cap chinh|nhieu phieu|nhieu lan", n):
+        if re.search(r"nha cung cap|\bncc\b", n) and P:
+            if re.search(r"chinh|chu luc|nhieu phieu|nhieu lan", n):
                 return {"op": "top_supplier", "period": P, "count": True}
             if re.search(r"nhieu (tien )?nhat|cao nhat|lon nhat", n):
                 return {"op": "top_supplier", "period": P, "count": False}

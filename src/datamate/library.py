@@ -60,6 +60,18 @@ def canon_pay(v):
     return f
 
 
+def _extract_hour(x):
+    if x is None or pd.isna(x):
+        return None
+    if hasattr(x, "hour"):
+        return int(x.hour)
+    if isinstance(x, str):
+        m = re.search(r"(\d{1,2}):", x)
+        if m:
+            return int(m.group(1))
+    return None
+
+
 class Engine:
     def absent(self, concept: str, msg: str):
         """The canonical layer lacks `concept`. Unanswerable only if the raw files show no trace of it."""
@@ -75,7 +87,9 @@ class Engine:
         if L is not None and "_d" not in L:
             L["_d"] = pd.to_datetime(pd.Series(L["date"], index=L.index), errors="coerce")
             if "ts" in L:
-                L["_h"] = [x.hour if isinstance(x, dt.datetime) else None for x in L["ts"]]
+                L["_h"] = [_extract_hour(x) for x in L["ts"]]
+            elif "_d" in L and L["_d"].dt.hour.notna().any():
+                L["_h"] = [_extract_hour(x) for x in L["_d"]]
             if "pay_method" in L:
                 L["_pay"] = [canon_pay(v) for v in L["pay_method"]]
         O = B.orders
@@ -84,7 +98,9 @@ class Engine:
             if "pay_method" in O:
                 O["_pay"] = [canon_pay(v) for v in O["pay_method"]]
             if "ts" in O:
-                O["_h"] = [x.hour if isinstance(x, dt.datetime) else None for x in O["ts"]]
+                O["_h"] = [_extract_hour(x) for x in O["ts"]]
+            elif "_d" in O and O["_d"].dt.hour.notna().any():
+                O["_h"] = [_extract_hour(x) for x in O["_d"]]
 
     # ------------------------------------------------------------------ periods
     def period(self, p: dict) -> tuple[dt.date, dt.date]:
@@ -315,7 +331,8 @@ class Engine:
         elif metric == "orders":
             s = df.groupby(col)["order_id"].nunique()
         elif metric == "days":
-            s = df.groupby(col)["_d"].nunique()
+            df = df.assign(_cal_d=df["_d"].dt.date if hasattr(df["_d"], "dt") else df["_d"])
+            s = df.groupby(col)["_cal_d"].nunique()
         elif metric == "gross_profit":
             if "cost_unit" not in df or df["cost_unit"].isna().all():
                 self.absent("cost", "Dữ liệu không ghi giá vốn")
@@ -393,7 +410,10 @@ class Engine:
             s = df.groupby("_g")["cust_key"].nunique()
         else:
             raise NotSupported(metric)
-        items = sorted(((k, float(v)) for k, v in s.items()), key=lambda kv: (-kv[1], str(kv[0])))
+        if grain == "hour":
+            items = sorted(((int(k), float(v)) for k, v in s.items() if pd.notna(k)), key=lambda kv: (-kv[1], kv[0]))
+        else:
+            items = sorted(((k, float(v)) for k, v in s.items()), key=lambda kv: (-kv[1], str(kv[0])))
         self.trace.append({"fn": "library.by_time", "inputs": {"grain": grain, "metric": metric, "start": str(a),
                            "end": str(b), "filters": _jsonable(filters)}, "output": [[str(k), v] for k, v in items[:5]]})
         return items
