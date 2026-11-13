@@ -126,3 +126,61 @@ def test_vote_third_plan():
     assert vote(l, "llm_only", None, l, {"type": "number", "answer": 30}, {"verify": "strict"})[0] == {"type": "abstain"}
     assert vote(r, "agree", r, r, l, pol) == (r, "agree")
     assert vote(r, "disagree_rules", r, l, l, {"verify": "off"}) == (r, "disagree_rules")
+
+
+def test_rewrite_vote():
+    from datamate.rewrite import parse, rw_vote
+    pol = {"rewrite": "confirm"}
+    a, b = {"type": "number", "answer": 5}, {"type": "number", "answer": 7}
+    ab = {"type": "abstain"}
+    assert parse('{"cau_hoi": "Tháng 3/2026 quán có bao nhiêu đơn?"}') == "Tháng 3/2026 quán có bao nhiêu đơn?"
+    assert parse("not json") is None
+    assert rw_vote(ab, "llm_inconsistent", a, {"op": "value"}, a, None, None, pol) == (a, "rw_confirmed")
+    assert rw_vote(ab, "none", a, {"op": "value"}, None, None, None, pol) == (ab, "none")
+    assert rw_vote(ab, "none", a, {"op": "value"}, None, None, None, {"rewrite": "fill"}) == (a, "rw_only")
+    assert rw_vote(b, "llm_only", a, {"op": "value"}, b, a, None, pol) == (a, "rw_switch")
+    assert rw_vote(b, "llm_only", a, {"op": "value"}, b, None, None, {"rewrite": "confirm", "rewrite_conflict": "abstain"})[0] == ab
+    assert rw_vote(a, "llm_only", a, {"op": "value"}, a, None, None, pol) == (a, "llm_only+rw")
+    assert rw_vote(a, "llm_only", b, {"op": "value"}, a, None, None, {"rewrite": "off"}) == (a, "llm_only")
+
+
+def test_dialect_normaliser_v25():
+    assert "quan" in normalize("alo th3/2025 wan mik huy bnhiu don") or "cua hang" in normalize("alo th3/2025 wan mik huy bnhiu don")
+    assert "nhieu don nhat" in normalize("ai là khách mua nhiềuđơn nhất")
+    assert "nhap hang" in normalize("tiệm cất hàng hết bao nhiêu tiền")
+    assert "gan het han nhat" in normalize("lô cận date nhứt")
+    assert "binh quan" in normalize("Dthu bq mỗi đơn")
+    assert normalize("bán được bao nhiêu tiềng?").endswith("tien")
+    assert "trong quy 1" in normalize("Chong quý 1/2025 tiệm bán được bao nhiêu đơn?")
+
+
+def test_fusion_accepts_data_unanswerable_only():
+    pol = {"consistency": False}
+    u = {"type": "unanswerable", "reason": "Dữ liệu không ghi địa chỉ khách"}
+    assert fuse(None, u, {"op": "value", "metric": "revenue"}, [], pol)[1] == "llm_data_unanswerable"
+    assert fuse(None, u, {"op": "unanswerable", "reason": "x"}, [], pol)[1] == "llm_unanswerable_rejected"
+    p = {"type": "unanswerable", "reason": "Kỳ hỏi nằm ngoài khoảng ngày có dữ liệu của cửa hàng"}
+    assert fuse(None, p, {"op": "value", "metric": "revenue"}, [], pol)[1] == "llm_unanswerable_rejected"
+
+
+def test_size_and_address_rules():
+    n = normalize("Th này sốp bán ra bnhiu lon sữa bột số 4 z, gộp hết mọi hãng?")
+    assert C.violations(n, {"op": "value", "metric": "qty", "filters": {"category": "sữa bột"}}, {"type": "number", "answer": 1})
+    assert not C.violations(n, {"op": "catalog", "mode": "value", "metric": "qty", "filters": {"size": "4", "category": "sữa bột"}},
+                            {"type": "number", "answer": 1})
+    from datamate.nlu import extract_periods
+    ps = [p for p, _ in extract_periods(normalize("dthu tết năm nay so vs tết năm trc thay đổi mấy %"))]
+    assert ps == [{"kind": "tet", "rel": 0}, {"kind": "tet", "rel": -1}]
+    assert "mui hong ban" in normalize("nhóm mắt mũi họng bán được bao nhiêu tiền")
+
+
+def test_metamorphic_month_forms_and_gross_profit():
+    # ID-28: "th5 năm 2026" is a month; "lãi gộp tháng 6" is gross profit, never an instalment
+    from datamate.nlu import extract_periods
+    assert [p for p, _ in extract_periods(normalize("Dthu trong th5 năm 2026 là bnhiu?"))] == [{"kind": "month", "m": 5, "y": 2026}]
+    n = normalize("Lai gop th6/2025 duoc bao nhieu z?")
+    assert not C.violations(n, {"op": "value", "metric": "gross_profit", "period": {"kind": "month", "m": 6, "y": 2025}},
+                            {"type": "number", "answer": 1})
+    assert "xuc xich vissan" in normalize("bans Xúc xichs Vissan 5 caay")
+    assert "pro max" in normalize("iPhone 16 Pro Max bán mấy chiếc")
+    assert "binh minh" in normalize("ống pvc Bình Minh D50")

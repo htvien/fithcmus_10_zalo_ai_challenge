@@ -13,7 +13,7 @@ from .nlu import extract_periods, normalize
 from .text import fold, fold_q
 
 UNIT_WORDS = ("ly|lon|chai|bao|cay|hop|cai|vien|goi|thung|m3|kg|bich|dia|phan|vi|tuyp|cuon|tam|bo|binh|khoi|"
-              "met|m|tan|lit|can|chiec|qua|trai|suat|xuat|khong|lo|ong|cap|doi|soi|tui|mieng|banh|xe")
+              "met|m|tan|lit|can|chiec|qua|trai|suat|xuat|khong|loc|lo|ong|cap|doi|soi|tui|mieng|banh|xe|ket|noi")
 
 
 def _money(s: str):
@@ -68,13 +68,14 @@ def count_threshold(n: str, noun: str = "don"):
 
 # Intents the library does not implement yet: never let them fall through to 'revenue'.
 GUARDS = [
-    ("debt", r"\bno\b|cong no|mua chiu|ghi no|tra no|thu no|tuoi no|tra gop|gop thang|ky gop|da gop|con thieu|chua tra"),
+    ("debt", r"\bno\b|cong no|mua chiu|ghi no|tra no|thu no|tuoi no|tra gop|(?<!lai )(?<!loi )\bgop thang|ky gop|da gop|con thieu|chua tra|thieu tien"),
     ("purchase", r"\bnhap\b|nha cung cap|phieu nhap|\bncc\b"),
     ("price_effect", r"tang gia|doi gia|len gia|giam gia tu|ha gia"),
     ("price", r"gia ban|don gia|gia bao nhieu|gia mot|gia 1\b|ban gia"),
     ("stock", r"\bkho\b|ton cuoi|het hang|con hang|\bcon (lai )?(may|bao nhieu)|\bton\b(?= (bao|may|duoc|kho|cuoi|nhieu|lai))"),
     ("expiry", r"het han|han dung|han su dung|\blo\b|date"),
-    ("profit", r"\blai\b|\bloi\b|chi phi|gia von"),
+    # gross profit ("lãi gộp", "lời nhiều nhất") and net profit are planned above; other profit / cost words are not
+    ("profit", r"(?<!cong )(?<!quay )(?<!con )(?<!tra )(?<!gop )\blai\b(?! gop)|\bloi\b(?! (gop|nhat|nhieu))|chi phi|gia von"),
     ("delivery", r"giao hang|dot giao|chuyen hang|\bdot\b|xe cho|lai xe|nguoi giao"),
     ("unsold", r"\b(bi|mon|hang|mat hang|san pham|sp) e\b|khong ban duoc|chua ban|khong ai mua|ban khong duoc|khong ban (ra|duoc)|khong co don nao"),
 ]
@@ -86,11 +87,21 @@ class Ctx:
         self.linker = Linker(B)
 
 
+def _is_month_range(ps, n) -> bool:
+    """'từ <month A> đến/tới <month B>', whatever the date format of each end ('T8/2025', '10-2025', 'th6/25')."""
+    ms = [(p, sp) for p, sp in ps if p["kind"] == "month"]
+    if len(ms) != 2 or not all(isinstance(sp, tuple) for _, sp in ms):
+        return bool(len(ms) == 2 and re.search(r"tu thang .{1,12} (?:den|toi|qua) (?:het )?thang", n))
+    (_, s1), (_, s2) = ms
+    return bool(re.search(r"\btu\s+(thang\s+)?$", n[:s1[0]]) and
+                re.fullmatch(r"\s*,?\s*(den|toi|qua|sang)\s+(het\s+)?(thang\s+)?", n[s1[1]:s2[0]]))
+
+
 def _month_range(ps, n, ctx):
     """'từ tháng A đến tháng B' -> every month A..B (inclusive); else the explicit months in order."""
     from .period import add_months, resolve
     months = [p for p, _ in ps if p["kind"] == "month"]
-    if len(months) == 2 and re.search(r"tu thang .{1,12} (?:den|toi|qua) (?:het )?thang", n):
+    if len(months) == 2 and (_is_month_range(ps, n) or re.search(r"tu thang .{1,12} (?:den|toi|qua) (?:het )?thang", n)):
         a, _ = resolve(months[0], ctx.today)
         b, _ = resolve(months[1], ctx.today)
         seq, (y, mm) = [], (a.year, a.month)
@@ -222,6 +233,10 @@ def filters_from(n: str, ctx: Ctx, allow=("products", "category", "pay", "channe
             c = lk.category(raw) or lk.category(n)
             if c:
                 f["category"] = c
+            elif not _has_categories(ctx.B):
+                m = re.search(r"\bnhom (?:hang |mon )?([a-z][a-z ]{1,20}?)(?= co | ban | chiem | trong | thang | duoc |$)", n)
+                if m and not re.search(r"^khach", m.group(1)):
+                    f["category"] = m.group(1).strip()   # the shop records no item group: library -> unanswerable (RB §7)
     if "products" in allow and "category" not in f and "ingredient" not in f:
         pk, txt = lk.products(raw)
         if not pk:
@@ -232,7 +247,8 @@ def filters_from(n: str, ctx: Ctx, allow=("products", "category", "pay", "channe
     if "staff" in allow:
         s = lk.staff_member(n)
         # a full name (two words or more) of the staff list is the staff member even without "nhân viên / thợ"
-        if s and (re.search(r"nhan vien|\btho\b|nguoi ban|thu ngan", n) or len(str(lk.last_staff_key or "").split()) >= 2):
+        if s and (re.search(r"nhan vien|\btho\b|nguoi ban|thu ngan", n) or len(str(lk.last_staff_key or "").split()) >= 2
+                  or re.fullmatch(r"[a-z]{1,4} ?\d{1,5}", str(lk.last_staff_key or ""))):   # a staff code (NV001)
             f["staff"] = [s]
     if "customers" in allow:
         ck, txt = lk.customer(raw)

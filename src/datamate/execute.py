@@ -291,7 +291,13 @@ def _op_stock(ir, E):
         f = X.factor_for(E, k, ir["big"])
         if not f:
             raise NotSupported("no factor for big unit")
-        return {"type": "list", "answer": [int(q // f), num(q - (q // f) * f)]}
+        rest = q - (q // f) * f
+        if ir.get("small"):   # "mấy hộp nguyên và mấy vỉ lẻ": the remainder in the unit the question names
+            g = X.factor_for(E, k, ir["small"])
+            if not g:
+                raise NotSupported("no factor for small unit")
+            rest = rest / g
+        return {"type": "list", "answer": [int(q // f), num(rest)]}
     u = ir.get("unit")
     f = X.factor_for(E, k, u) if u else 1.0
     if f is None:
@@ -320,5 +326,6 @@ def _domain(name):
 
 
 # rulebook §6 industry ledgers (src/datamate/domain.py)
-for _n in ("tradein", "instalments", "warranty", "phones", "deliveries", "adjust", "members", "repairs", "catalog"):
+for _n in ("tradein", "instalments", "warranty", "phones", "deliveries", "adjust", "members", "repairs", "catalog",
+           "debt_due"):
     EXT_OPS[_n] = _domain(_n)

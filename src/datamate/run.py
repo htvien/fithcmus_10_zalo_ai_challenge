@@ -108,9 +108,16 @@ def fuse(a0, a1, ir1, probs1, policy: dict, norm: str | None = None, ir0: dict |
         return ({"type": "abstain"}, "rules_inconsistent") if vr else (a0, "rules_only")
     if a0 is None and a1 is not None:
         if a1["type"] == "unanswerable":
+            # the model declaring "unanswerable" is not trusted; the library finding that the shop does not record
+            # what a (consistent) plan needs is (RB §7: the shop's files lack that kind of information)
+            data_unans = (ir1 or {}).get("op") not in (None, "unanswerable") and not vl \
+                and str(a1.get("reason", "")).startswith("Dữ liệu không ghi")   # schema absence, not a period guess
             ok = policy.get("accept_llm_unanswerable", False) or (
                 (ir1 or {}).get("op") == "unanswerable" and policy.get("accept_llm_subjective", True)
-                and _subjective((ir1 or {}).get("reason", "")))
+                and _subjective((ir1 or {}).get("reason", ""))) or (
+                data_unans and policy.get("accept_data_unanswerable", True))
+            if ok and data_unans:
+                return a1, "llm_data_unanswerable"
             return (a1, "llm_unanswerable") if ok else ({"type": "abstain"}, "llm_unanswerable_rejected")
         if probs1:
             return {"type": "abstain"}, "llm_unresolved"
@@ -200,6 +207,22 @@ def rules_row(q, B, load_err, cal):
     return [q, today, a0, log, time.time() - t0]
 
 
+def rules_on_rewrite(q, text, B, cal, log):
+    """Rule planner on the LLM's standard-Vietnamese rewrite of the question (ID-26) -> (answer, plan)."""
+    from .rewrite import faithful, parse
+    rq = parse(text)
+    log["rw_q"] = rq
+    if rq and not faithful(q["question"], rq):
+        log["status_rules_rw"] = "rewrite rejected: not faithful"
+        return None, None
+    if not rq or B is None:
+        return None, None
+    r = rules_row(dict(q, question=rq), B, None, cal)
+    log["plan_rules_rw"], log["status_rules_rw"] = r[3].get("plan_rules"), r[3].get("status_rules")
+    log["trace_rules_rw"], log["answer_rules_rw"] = r[3].get("trace_rules"), r[2]
+    return r[2], r[3].get("plan_rules")
+
+
 # ---------------------------------------------------------------------- CPU stage, parallel over businesses
 _PRE: dict = {}   # set in the parent before the worker processes fork (calendar, cache dir, data root)
 
@@ -229,6 +252,9 @@ def n_workers(setting, n_biz: int) -> int:
 
 
 _FILTERED_OPS = ("value", "compare", "share", "series", "trend", "argtime", "count_days", "count_orders_threshold", "top")
+
+
+from .nlu import normalize  # noqa: E402
 
 
 def plan_from_text(text, g, B, today, log, tag, cal, hints=None):
@@ -261,6 +287,15 @@ def plan_from_text(text, g, B, today, log, tag, cal, hints=None):
                 ir.setdefault("filters", {})
                 ir["filters"] = dict(ir["filters"] or {}, **{k: ir.pop(k)})
                 log.setdefault(f"repairs_{tag}", []).append(f"{k} moved into filters")
+    if isinstance(ir, dict) and B is not None and B.lines is not None:
+        # RB §6 phone shops: a model line without capacity covers every item of the line (ID-27)
+        from .domain import expand_model_line
+        for holder in [ir] + [ir.get("filters")] if isinstance(ir.get("filters"), dict) else [ir]:
+            if isinstance(holder, dict) and holder.get("products"):
+                full = expand_model_line(holder["products"], B, log.get("norm"))
+                if full:
+                    holder["products"] = full
+                    log.setdefault(f"repairs_{tag}", []).append("model line -> every item of the line")
     log[f"plan_{tag}"], log[f"problems_{tag}"] = ir, probs
     if probs:
         log[f"status_{tag}"] = "unresolved"
@@ -405,17 +440,42 @@ class Solver:
                         if a is not None and a["type"] != "unanswerable":
                             A1[i], IR1[i], P1[i] = a, ir, pr
                             log["llm_pass"] = 2
+            pol0 = self.cfg.get("fusion", {})
+            # ---- pass R: standard-Vietnamese rewrite, planned by the rule planner, as a fourth voter (ID-26)
+            A0R, IR0R = [None] * n, [None] * n
+            if self.cfg.get("rewrite_pass", False) and pol0.get("rewrite", "off") != "off":
+                from . import rewrite as RW
+                todo_r = [i for i in range(n) if not (rows[i][2] is not None and A1[i] is not None and same_answer(rows[i][2], A1[i]))]
+                if todo_r:
+                    tr = time.time()
+                    genr = self._batched([RW.build_messages(rows[i][0]["question"]) for i in todo_r], RW.REWRITE_SCHEMA,
+                                         int(self.cfg.get("rewrite_max_tokens", 200)))
+                    dtr = time.time() - tr
+                    for i, g in zip(todo_r, genr):
+                        shared_s[i] += dtr
+                        rows[i][3]["rw_raw"] = g.get("text")
+                        try:
+                            A0R[i], IR0R[i] = rules_on_rewrite(rows[i][0], g.get("text"), B, self.cal, rows[i][3])
+                        except Exception as e:
+                            rows[i][3]["status_rules_rw"] = f"error: {e!r}"
             # ---- pass 2b: independent thinking-mode plan where the rule and LLM answers do not agree (ID-23)
             A3, IR3 = [None] * n, [None] * n
-            pol0 = self.cfg.get("fusion", {})
             if self.cfg.get("verify_pass", False) and pol0.get("verify", "off") != "off":
                 todo4 = [i for i in range(n) if not (rows[i][2] is not None and A1[i] is not None and same_answer(rows[i][2], A1[i]))
                          and (rows[i][2] is not None or A1[i] is not None)]
                 if todo4:
                     msgs4 = []
+                    from .rewrite import faithful
                     for i in todo4:
                         q = rows[i][0]
-                        shots = self.fewshot.top(rows[i][3].get("norm") or q["question"], k=int(self.cfg.get("fewshot_k", 6)),
+                        # decorrelated third plan (ID-27): the faithful standard-Vietnamese rewrite as input, which also
+                        # retrieves different few-shot neighbours (prompt / paraphrase diversity, DIVERSE ACL 2023)
+                        rq = rows[i][3].get("rw_q")
+                        if self.cfg.get("verify_input", "rewrite") == "rewrite" and rq and faithful(q["question"], rq):
+                            q = dict(q, question=rq)
+                            rows[i][3]["llm3_input"] = "rewrite"
+                        shots = self.fewshot.top(normalize(q["question"]) if rows[i][3].get("llm3_input") else
+                                                 (rows[i][3].get("norm") or q["question"]), k=int(self.cfg.get("fewshot_k", 6)),
                                                  exclude_biz=q["business_id"] if self.cfg.get("exclude_same_biz", True) else None)
                         m = build_messages(q, B, shots, hints[i])
                         m[-1]["content"] += "\nĐọc kỹ từng chi tiết của câu hỏi (kỳ, ngưỡng, đối tượng, đơn vị) rồi trả về DUY NHẤT một đối tượng JSON."
@@ -468,6 +528,8 @@ class Solver:
                             A2[i] = a
         out = []
         pol = self.cfg.get("fusion", {})
+        if not use_llm:
+            A0R = IR0R = A3 = [None] * n
         for i, (q, today, a0, log, t_own) in enumerate(rows):
             if not use_llm:
                 ans, decision = (a0, "rules") if a0 is not None else ({"type": "abstain"}, "rules_none")
@@ -476,6 +538,9 @@ class Solver:
                                      norm=log.get("norm"), ir0=log.get("plan_rules"))
                 ans, decision = vote(ans, decision, None if self.mode == "llm" else a0, A1[i], A3[i], pol,
                                      norm=log.get("norm"), ir0=log.get("plan_rules"), ir1=IR1[i], ir3=IR3[i])
+                from .rewrite import rw_vote
+                ans, decision = rw_vote(ans, decision, None if self.mode == "llm" else A0R[i], IR0R[i], A1[i], A3[i],
+                                        log.get("norm"), pol)
                 log["answer_llm3"] = A3[i]
                 if ans["type"] == "abstain" and A2[i] is not None:
                     if A2[i]["type"] == "unanswerable":
@@ -494,10 +559,13 @@ class Solver:
                 log["inputs"] = {"data_dir": f"/data/data/{q['business_id']}", "as_of_date": q["as_of_date"],
                                  "namespace": "src/datamate/codegen.py::env_tables"}
             else:
-                used = log.get("trace_rules") if via_rules else (log.get("trace_llm2") if log.get("llm_pass") == 2 else log.get("trace_llm"))
+                via_rw = decision.startswith("rw_")
+                if via_rw:
+                    via_rules = False
+                used = log.get("trace_rules_rw") if via_rw else log.get("trace_rules") if via_rules else (log.get("trace_llm2") if log.get("llm_pass") == 2 else log.get("trace_llm"))
                 log["code"] = "src/datamate/execute.py::run -> src/datamate/library.py::Engine, library_ext.py" if used else None
                 log["inputs"] = {"data_dir": f"/data/data/{q['business_id']}", "as_of_date": q["as_of_date"],
-                                 "plan": log["plan_rules"] if via_rules else (log.get("plan_llm2") if log.get("llm_pass") == 2 else log.get("plan_llm"))}
+                                 "plan": log.get("plan_rules_rw") if via_rw else log["plan_rules"] if via_rules else (log.get("plan_llm2") if log.get("llm_pass") == 2 else log.get("plan_llm"))}
                 log["output"] = used
             out.append((rec, log, int((t_own + shared_s[i]) * 1000)))
         return out

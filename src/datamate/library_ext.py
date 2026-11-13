@@ -340,6 +340,15 @@ def stock_at(E, X, products=None):
         return res
     ST = E.B.extra.get("stock_snapshot")
     if ST is None:
+        from . import lots as _lots
+        if _lots.lot_book(E.B) is not None:
+            # no stock table, but every purchase line is a lot (pharmacies): stock = what the lots still hold
+            R = _lots.remaining(E.B, X).groupby("prod_key")["left"].sum()
+            keys = products or list(R.index)
+            res = {k: float(R[k]) for k in keys if k in R.index}
+            E.trace.append({"fn": "library_ext.stock_at(lots)", "inputs": {"date": str(X), "products": products},
+                            "output": {E.display("product", k): v for k, v in list(res.items())[:10]}})
+            return res
         E.absent("stock", "Dữ liệu không ghi tồn kho")
     snap = ST.groupby("prod_key")["stock"].sum()
     end = E.B.data_end

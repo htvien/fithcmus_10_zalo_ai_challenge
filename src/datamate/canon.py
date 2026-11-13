@@ -92,9 +92,12 @@ def classify(t: RawTable) -> tuple[str, dict]:
         if k and share >= 0.8:
             kinds.setdefault(k, []).append(c)
     has = set(kinds)
-    prodname = any(k in S.LINE["prod_name"] for k in keys)
+    # "Hạng" (a customer rank) folds to "hang" like "Hàng": on a customer list it is no product-name column
     qtyish = any(k in S.LINE["qty"] + S.LINE["qty_base"] for k in keys)
     amountish = any(k in S.LINE["line_amount"] + S.LINE["unit_price"] for k in keys)
+    custish = ("customer" in has or any(k in S.LINE["cust_name"] or k in ("ten kh", "ten_kh") for k in keys)) \
+        and not qtyish and not amountish
+    prodname = any(k in S.LINE["prod_name"] for k in keys if not (custish and k == "hang"))
     if _has(keys, r"^hoat chat$", r"thanh phan chinh", r"ke don", r"ban theo don"):
         return "drug", kinds
     if _has(keys, r"^ghi tat$"):
@@ -661,6 +664,7 @@ def _attach_catalogues(B: Business):
                 code2group[c] = str(r["cust_group"]).strip()
             if not is_blank(r.get("gender")):
                 code2gender[c] = str(r["gender"]).strip()
+    name_key = _customer_name_keys(B)
     for df in (B.lines, B.orders):
         if df is None:
             continue
@@ -673,12 +677,50 @@ def _attach_catalogues(B: Business):
             df["cust_disp"] = [code2cust.get(c) or (strip_phone(n) if not is_walkin(n) else None) if c else None
                                for c, n in zip(codes, names)]
         else:
-            df["cust_key"] = [None if is_walkin(n) else "name:" + key(strip_phone(n)) for n in names]
+            df["cust_key"] = [None if is_walkin(n) else name_key.get(str(n).strip()) or "name:" + key(strip_phone(n)) for n in names]
             df["cust_disp"] = [None if is_walkin(n) else strip_phone(n) for n in names]
         if "cust_group" not in df or df["cust_group"].isna().all():
             df["cust_group"] = codes.map(lambda c: code2group.get(c) if c else None)
         if code2gender:
             df["gender"] = codes.map(lambda c: code2gender.get(c) if c else None)
+
+
+def _customer_name_keys(B: Business) -> dict:
+    """RB §3, shop without customer codes: two names that differ only in how they are written (case, spacing,
+    punctuation, phone formatting, typed without diacritics) are one customer; names with different letters
+    ("Đoàn" / "Doãn") or different numbers (another phone) are two. Raw name -> key. The plain folded key is kept
+    whenever no split is needed, so other ledgers that link by name still match (ID-27)."""
+    import unicodedata
+    raw = set()
+    for df in (B.lines, B.orders):
+        if df is not None and "cust_name" in df:
+            raw |= {str(n).strip() for n in df["cust_name"].dropna().unique() if not is_walkin(n)}
+    def soft(n):
+        t = unicodedata.normalize("NFC", strip_phone(n) or "").lower()
+        return re.sub(r"\s+", " ", re.sub(r"[^\w]+", " ", t)).strip()
+    def phone(n):
+        d = re.sub(r"\D", "", str(n))
+        return d[-9:] if len(d) >= 9 else None
+    groups = {}
+    for n in raw:
+        groups.setdefault(key(strip_phone(n)), []).append(n)
+    out = {}
+    for k0, names in groups.items():
+        if not k0:
+            continue
+        acc = Counter(soft(n) for n in names if soft(n) != fold(soft(n)))
+        phones = Counter(phone(n) for n in names if phone(n))
+        top_acc = acc.most_common(1)[0][0] if acc else None
+        top_ph = phones.most_common(1)[0][0] if phones else None
+        for n in names:
+            k = "name:" + k0
+            if len(acc) >= 2:
+                v = soft(n)
+                k += "|" + (v if v != fold(v) else top_acc)
+            if len(phones) >= 2:
+                k += "#" + (phone(n) or top_ph)
+            out[n] = k
+    return out
 
 
 def _payments(B: Business, by_role):
@@ -798,8 +840,16 @@ def raw_evidence(B: Business) -> str:
                 for t in tabs:
                     if hasattr(t, "df") and t.df is not None:
                         cols += [S.colkey(c) for c in t.df.columns]
-        B.extra["raw_text"] = " | ".join(sorted(set(cols))) + " || " + fold(B.readme or "")
+        # README: only the names it puts in bold (column names, ledger terms), not its free text — a sentence such
+        # as "khách lẻ nếu không lưu" or "không ghi nợ" is no evidence that the shop records stock or debt (ID-25)
+        bold = re.findall(r"\*\*([^*]{1,60})\*\*", B.readme or "")
+        cols = [c for c in cols if not re.search(_NORM_COLS, c)]
+        B.extra["raw_text"] = " | ".join(sorted(set(cols))) + " || " + " | ".join(sorted({fold(b).strip() for b in bold}))
     return B.extra["raw_text"]
+
+
+# stock norms of a product list ("Tồn lớn nhất", "Định mức tồn tối thiểu") are no stock figure
+_NORM_COLS = r"dinh muc|\bton (lon|nho) nhat\b|\bton toi (thieu|da)\b|\bton (min|max)\b"
 
 
 CONCEPT_EVIDENCE = {
@@ -807,7 +857,7 @@ CONCEPT_EVIDENCE = {
     "staff": r"nhan vien|nguoi ban|\bnv\b|\btho\b|thu ngan",
     "pay": r"thanh toan|pttt|httt|tra bang|hinh thuc|phuong thuc",
     "channel": r"kenh|nguon|ban qua|loai ban",
-    "cust_group": r"nhom khach|loai khach|\bhang\b|kieu khach|nhom\b",
+    "cust_group": r"nhom khach|loai khach|loai hinh khach|kieu khach|hang (khach|thanh vien|the)|(^|\| )hang( \||$)",
     "ts": r"\bgio\b|thoi gian tao|thoi gian lap|gio tao|gio ban",
     "orders": r"don|hoa don|ban|ngay",
     "cost": r"gia von",
@@ -818,8 +868,9 @@ CONCEPT_EVIDENCE = {
     "rx": r"ke don|theo don",
     "ingredient": r"hoat chat|thanh phan",
     "gender": r"gioi tinh|nam nu",
-    "address": r"dia chi|addr|duong",
+    "address": r"dia chi|addr|\bduong\b|\bphuong\b|\bquan huyen\b",
     "expense": r"chi phi|ngay chi|tien chi",
+    "reason": r"ly do|li do|nguyen nhan|reason|\bvi sao\b",
 }
 
 

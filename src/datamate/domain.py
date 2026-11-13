@@ -85,7 +85,7 @@ def _absent(E, what):
 # =============================================================================== prepare
 def prepare(B) -> None:
     B.extra.setdefault("checks", {})
-    for f in (_tradein, _debt_records, _warranty, _deliveries, _members, _catalogue_attrs, _repairs):
+    for f in (_tradein, _debt_records, _warranty, _deliveries, _members, _catalogue_attrs, _repairs, _debt_terms):
         try:
             f(B)
         except Exception as e:  # a side ledger must never break the sales layer
@@ -249,6 +249,61 @@ def _deliveries(B):
         D = D[D["order_id"].notna() & D["date"].notna()]
         B.extra["delivery_rows"] = D.reset_index(drop=True)
         B.caps.add("deliveries")
+
+
+def _debt_terms(B):
+    """Due-date book of credit sales ("Ngày phải trả", "Kỳ hạn" days from the order day; README of hardware shops)."""
+    rows = []
+    idx = _order_index(B)
+    O = B.orders
+    od = dict(zip(O["order_id"], O["_d"])) if O is not None and "_d" in O else {}
+    for t in B.extra.get("debt_terms", []) or []:
+        df = t.df
+        oc = _col(df, r"ma don", r"so don", r"so hoa don", r"^don$", r"hoa don")
+        dc = _col(df, r"ngay phai tra", r"han thanh toan", r"han tra", r"ngay den han")
+        kc = _col(df, r"ky han", r"so ngay duoc no", r"han no")
+        if oc is None or (dc is None and kc is None):
+            continue
+        for _, r in df.iterrows():
+            o = idx.get(_oid(r[oc]))
+            if o is None:
+                continue
+            due = _d(r[dc], B) if dc is not None else None
+            if due is None and kc is not None and to_number(r[kc]) is not None and o in od and pd.notna(od[o]):
+                due = (od[o] + pd.Timedelta(days=int(to_number(r[kc])))).date()
+            if due is not None:
+                rows.append({"order_id": o, "due": due})
+    if rows:
+        B.extra["due_rows"] = pd.DataFrame(rows).drop_duplicates("order_id").reset_index(drop=True)
+        B.caps.add("debt_terms")
+
+
+def debt_due_op(ir, E) -> dict:
+    """Credit orders by due date, among orders placed (not cancelled) up to today: mode in_period (due date inside
+    the period) | after (due date later than today; due today does not count) | by (due up to today)."""
+    D = E.B.extra.get("due_rows")
+    if D is None:
+        _absent(E, "ngày phải trả")
+    O = E.B.orders
+    od = dict(zip(O["order_id"], O["_d"]))
+    st = dict(zip(O["order_id"], O["status"]))
+    X = pd.Timestamp(E.today)
+    D = D[D["order_id"].map(lambda o: o in od and od[o] <= X and st.get(o) != "cancelled")]
+    mode = ir.get("mode", "in_period")
+    if mode == "in_period":
+        from .period import resolve
+        a, b = resolve(ir["period"], E.today, E.cal)   # a due-date window may lie after today
+        n = int(D["due"].map(lambda d: a <= d <= b).sum())
+    elif mode == "after":
+        n = int(D["due"].map(lambda d: d > E.today).sum())
+    elif mode == "by":
+        n = int(D["due"].map(lambda d: d <= E.today).sum())
+    else:
+        from .library import NotSupported
+        raise NotSupported(mode)
+    E.trace.append({"fn": "domain.debt_due", "inputs": {"mode": mode, "today": str(E.today), "period": ir.get("period")},
+                    "output": n})
+    return {"type": "number", "answer": n}
 
 
 def _members(B):
@@ -474,6 +529,26 @@ def model_line(name: str) -> str:
     s = str(name).strip()
     m = re.search(r"\s+\d+\s*(gb|tb)\b", s, flags=re.I)
     return s[:m.start()].strip() if m else s
+
+
+def expand_model_line(prods, B, norm: str):
+    """RB §6 (phone shops): "<dòng máy>" without a capacity names every item of that line (new and used, every
+    colour). A plan that picked only some of them gets the whole line. -> new product list or None."""
+    if not prods or not norm or re.search(r"\b\d+\s*(gb|tb)\b", norm):
+        return None
+    disp = B.extra.get("prod_display", {}) or {}
+    names = {p: (disp.get(p) or (str(p)[5:] if str(p).startswith("name:") else str(p))) for p in prods}
+    lines = {model_line(n) for n in names.values()}
+    if len(lines) != 1:
+        return None
+    line = next(iter(lines))
+    if line == next(iter(names.values())) and len(names) == 1 and not re.search(r"\d+\s*(gb|tb)", line, re.I):
+        return None   # the item has no capacity part: it is its own line
+    if not re.search(r"(?<![a-z0-9])" + re.escape(fold(line)) + r"(?![a-z0-9])", fold(norm)):
+        return None
+    pool = set(disp) | set(B.lines["prod_key"].dropna().unique()) if B.lines is not None else set(disp)
+    full = sorted(k for k in pool if model_line(disp.get(k) or (str(k)[5:] if str(k).startswith("name:") else str(k))) == line)
+    return full if len(full) > len(prods) else None
 
 
 def brand(name: str) -> str:
@@ -871,6 +946,16 @@ def plan_domain(n: str, ps, ctx) -> dict | None:
         if lst or re.search(r"\b(may|bao nhieu|mi|bn)\b", n):
             return {"op": "stock", "mode": "out_list" if lst else "out_count", "date": _state_day(n, ctx)}
 
+    # ---------------------------------------------------------------- due dates of credit sales
+    if ex.get("due_rows") is not None and re.search(r"ngay phai tra|han (thanh toan|tra no|tra)\b|ngay (den|toi) han", n) \
+            and re.search(r"\b(may|bao nhieu|mi|bn) don\b|\bdon\b.*\b(may|bao nhieu)\b", n):
+        if re.search(r"muon hon (ngay )?hom nay|sau (ngay )?hom nay|con sau|chua (toi|den) han|tre hon hom nay", n):
+            return {"op": "debt_due", "mode": "after"}
+        per = [p for p, _ in ps if p["kind"] not in ("today", "day")]
+        if per:
+            return {"op": "debt_due", "mode": "in_period", "period": per[0]}
+        return None
+
     # ---------------------------------------------------------------- instalments
     if ex.get("instalment_contracts") is not None and re.search(
             r"\b(tra gop|ky gop|tien gop|gop thang|chua gop|cham gop|gop toi han|qua han gop|hop dong)\b|\bgop\b.*\bky\b|\bky\b.*\bgop\b", n):
@@ -910,7 +995,9 @@ def plan_domain(n: str, ps, ctx) -> dict | None:
         if ex.get("repair_slips") is not None:
             if pct:
                 return {"op": "repairs", "period": P, "mode": "warranty_rate"}
-            if re.search(r"khong tinh|bo|tru", n):
+            if re.search(r"khong tinh|\bbo\b|\btru\b", n):
+                if re.search(r"binh quan|trung binh|moi phieu|1 phieu|mot phieu", n):
+                    return {"op": "repairs", "period": P, "mode": "avg_paid"}   # RB: per slip that was paid
                 return None
             return {"op": "repairs", "period": P, "mode": "warranty"}
         if pct:

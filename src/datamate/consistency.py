@@ -236,7 +236,7 @@ def violations(norm: str | None, ir: dict | None, ans: dict | None) -> list[str]
         v.append("months")
     if op == "argtime" and not _TIME_ASK.search(q):
         v.append("no time asked")
-    if op == "multi" and not _MULTI.search(q) and len(_ASK.findall(q)) <= 1:
+    if op == "multi" and not _MULTI.search(q) and len(_ASK.findall(q)) <= 1 and len({m for m, _ in months_asked(q)}) < 2:
         v.append("one value asked")
     if op == "share" and ans.get("answer") in (100, 100.0) and not ir.get("filters"):
         v.append("share of everything")
@@ -287,7 +287,8 @@ _NET = re.compile(r"\b(lai|loi|loi nhuan|tien loi) (rong|that|thuc)\b|\btru (het
 _TRIPS = re.compile(r"\b(dot|chuyen) (giao|hang|xe|cho)\b|\bmay dot\b|\bbao nhieu dot\b|\b\d+ dot\b|\bdot giao\b|\bxe (da )?(giao|cho)\b")
 _TRADEIN = re.compile(r"\bthu (mua |lai )?may cu\b|\bmay cu (thu|khach (dua|doi|ban))\b|\btien may cu\b|\bdoi may cu\b")
 _PAYS = re.compile(r"\bkhach (phai|can) tra\b")
-_INSTAL = re.compile(r"\b(tra gop|ky gop|tien gop|gop thang|chua gop|cham gop|qua han gop|hop dong (tra )?gop|gop (du|het|tien|ky))\b|(?<!lai )(?<!loi )\bgop\b[^?]*\bky\b")
+# "góp" (instalment) folds like "gộp" (gross): never after "lãi / lời" ("lãi gộp tháng 6" is gross profit; ID-28)
+_INSTAL = re.compile(r"\b(tra gop|ky gop|tien gop|(?<!lai )(?<!loi )gop thang|chua gop|cham gop|qua han gop|hop dong (tra )?gop|(?<!lai )(?<!loi )gop (du|het (tien|ky|no)|tien|ky))\b|(?<!lai )(?<!loi )\bgop\b[^?]*\bky\b")
 _WARRANTY = re.compile(r"\bbao hanh\b")
 _GENDER = re.compile(r"\bkhach (hang )?(nu\b|nam\b(?! (nay|ngoai|truoc|roi|\d)))")
 _CATEGORY = re.compile(r"\bnhom (hang )?(?!khach|tuoi|no\b|nao|hang nao|thuoc nao)([a-z]+( [a-z]+)?)")
@@ -315,8 +316,14 @@ def _domain_facets(q, ir, ans, op, t, metrics) -> list[str]:
         v.append("trade-in / customer pays")
     if _INSTAL.search(q) and not (op == "debt" and ir.get("source") in ("instalments", "all")) and op != "instalments":
         v.append("instalments")
-    if _WARRANTY.search(q) and op != "warranty":
+    if _WARRANTY.search(q) and op != "warranty" and not (op == "repairs" and str(ir.get("mode", "")).startswith("warranty")):
         v.append("warranty")
+    if op in ("avg_pur_price", "pur_value", "pur_minus_sales", "top_supplier") and \
+            not re.search(r"\bnhap\b|nha cung cap|\bncc\b|mua vao|mua ve|lay hang|\bcat\b", q):
+        v.append("purchase plan for a question about sales")
+    if re.search(r"\bsize (nb|xs|s|m|l|xl|xxl|\d)\b|\bsua( bot)?\b[^?]{0,12}\bso \d\b", q) and not _has_key(ir, ("size",)) \
+            and op in ("value", "share", "top", "compare", "series", "catalog"):
+        v.append("a size / milk stage is named but not filtered")
     if _GENDER.search(q) and not _has_key(ir, ("gender",)):
         v.append("gender")
     if _CATEGORY.search(q) and op in ("value", "share", "top", "compare", "series", "count_orders_threshold") \

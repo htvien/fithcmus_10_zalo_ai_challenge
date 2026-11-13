@@ -21,5 +21,11 @@ fusion:
   accept_codegen: true     # only agreed code answers reach fusion (codegen_agreement)
   accept_codegen_unanswerable: false
   verify: strict           # third, thinking-mode plan on non-agree questions votes (off | switch | strict, ID-23)
+  accept_data_unanswerable: true   # the library finds the shop does not record what a consistent plan needs (RB §7, ID-25)
+  rewrite: confirm         # rules on the LLM's standard-Vietnamese rewrite vote (off | confirm | fill, ID-26)
+  rewrite_conflict: keep   # keep | abstain: single-planner LLM answer contradicted by the rewrite
 verify_pass: true          # run the ID-23 verification plan (pass 2b); needs the LLM
+verify_input: rewrite      # pass 2b reads the faithful rewrite when there is one (rewrite | original, ID-27)
+rewrite_pass: true         # run the ID-26 rewrite pass (short guided JSON, non-agree questions only)
+rewrite_max_tokens: 200
 deadline_seconds: 19800    # 5.5 h: stop and write abstains for the rest before the 6 h limit

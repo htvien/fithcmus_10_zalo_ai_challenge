@@ -110,7 +110,29 @@ class Linker:
 
     # -------------------------------------------------------------- products
     def products(self, q: str):
-        """Return (set of prod_keys, matched text) for the longest catalogue name in the question."""
+        """Return (set of prod_keys, matched text) for the longest catalogue name in the question. When nothing
+        matches, the question is retried with Northern / Southern names of the same food swapped (ID-25)."""
+        r = self._products(q)
+        if r[0] or not q:
+            return r
+        qk = " " + key(q) + " "
+        for a, b in _REGIONAL:
+            for x, y in ((a, b), (b, a)):
+                if (" " + x + " ") in qk:
+                    r = self._products(qk.replace(" " + x + " ", " " + y + " ").strip())
+                    if r[0]:
+                        return r
+        for x, y in ((0, 1), (1, 0)):   # several regional words in one name ("đậu phụ rán" = "đậu hũ chiên")
+            q2 = qk
+            for pair in _REGIONAL:
+                q2 = q2.replace(" " + pair[x] + " ", " " + pair[y] + " ")
+            if q2 != qk:
+                r = self._products(q2.strip())
+                if r[0]:
+                    return r
+        return None, None
+
+    def _products(self, q: str):
         qk = " " + key(q) + " "
         for nk, pks in self._prod_sorted:
             if len(nk) >= 3 and (" " + nk + " ") in qk:
@@ -200,3 +222,9 @@ def find_channels(q: str):
         if m:
             out.append((m.start(), name))
     return [n for _, n in sorted(out)]
+
+
+# the same food named in the North and in the South ("lạc" / "đậu phộng", "má lợn" / "má heo", "rán" / "chiên")
+_REGIONAL = [("lon", "heo"), ("lac", "dau phong"), ("dau phu", "dau hu"), ("ran", "chien"), ("ngo", "bap"),
+             ("dua", "thom"), ("vung", "me"), ("mi chinh", "bot ngot"), ("hoa qua", "trai cay"), ("sua chua", "da ua"),
+             ("bat", "chen"), ("san", "khoai mi"), ("qua", "trai"), ("coc sac", "cu sac"), ("coc", "ly")]
