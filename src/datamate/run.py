@@ -205,7 +205,7 @@ def sanitize_answer(ans: dict, decision: str, q_norm: str | None) -> tuple[dict,
 
     # 3. Unit vs Money Mismatch Guard
     # If explicitly asking for item count (mấy ly, bao nhiêu lon/hộp/gói/cái) and NOT asking for money/revenue:
-    if t == "number" and isinstance(val, (int, float)) and val >= 50000:
+    if t == "number" and isinstance(val, (int, float)) and val >= 500000:
         has_qty_unit = bool(re.search(r"\b(bao nhieu|may|bn) (ly|chai|lon|hop|vi|cai|chiec|mon|goi|to|noi|bat|binh|cuon|kg|gam|lit)\b", q))
         has_money_word = bool(re.search(r"\b(tien|dong|doanh thu|thu ve|gia|vnd|k|trieu|cu)\b", q))
         if has_qty_unit and not has_money_word:

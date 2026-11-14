@@ -552,7 +552,7 @@ def _plan(question: str, ctx: Ctx):
                      "single": k is None})
     if (superl or k) and re.search(r"mat hang|san pham|\bhang\b|\bmon\b|\bsp\b|\bthuoc\b|\bloai\b|\bmon an\b|\bdo uong\b", n) and \
             re.search(r"ban chay|chay nhat|ban (duoc )?nhieu|hot|ban cham|ban it|loi nhat|lai nhat|loi nhieu|lai nhieu|cho loi|lai gop|loi gop|doanh thu|thu ve|ua chuong|nhieu don|nhieu tien|ban dat", n):
-        if re.search(r"loi nhat|lai nhat|lai gop|loi gop", n) and not re.search(r"ban (duoc )?nhieu|chay nhat|ban chay", n):
+        if re.search(r"loi nhat|lai nhat|lai gop|loi gop|loi nhieu|lai nhieu|cho loi", n):
             metric = "gross_profit"
         elif re.search(r"doanh thu|nhieu tien|thu ve", n):
             metric = "revenue"
