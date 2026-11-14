@@ -194,15 +194,14 @@ def sanitize_answer(ans: dict, decision: str, q_norm: str | None) -> tuple[dict,
     # 1. Negative Number Guard: counts, revenues, stock, debt cannot be negative
     # unless question explicitly asks for change/comparison/difference
     if t == "number" and isinstance(val, (int, float)) and val < 0:
-        is_cmp = bool(re.search(r"tang hay giam|thay doi|hon hay kem|chenh|tang giam|tang/giam|tang bao nhieu|giam bao nhieu|nhieu hay it hon|cung ky", q))
+        is_cmp = bool(re.search(r"tang|giam|thay doi|hon|kem|chenh|so voi|so vs|cung ky", q))
         if not is_cmp:
             return {"type": "abstain"}, decision + "+sanity_negative"
 
-    # 2. Percentage Range Guard: Shares and standard rates must be within [0, 100]%
+    # 2. Percentage Range Guard: Growth can be negative (e.g. -19.87%), but cannot decrease by more than 100%
     if t == "percent" and isinstance(val, (int, float)):
-        is_growth = bool(re.search(r"tang|giam|thay doi|so voi|cung ky|tang truong", q))
-        if not is_growth and (val < 0 or val > 100.0):
-            return {"type": "abstain"}, decision + "+sanity_percent"
+        if val < -100.0:
+            return {"type": "abstain"}, decision + "+sanity_percent_underflow"
 
     # 3. Unit vs Money Mismatch Guard
     # If explicitly asking for item count (mấy ly, bao nhiêu lon/hộp/gói/cái) and NOT asking for money/revenue:
