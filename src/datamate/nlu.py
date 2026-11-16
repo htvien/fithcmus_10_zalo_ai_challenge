@@ -24,8 +24,6 @@ SLANG = [
     (r"\bchong\b(?= (quy|thang|tuan|nam|ngay|\d|it nhat|ky|hom|tat ca))", "trong"),
     (r"\btieng\b(?=\s*\??\s*$)", "tien"), (r"\bdzay\b|\bdzậy\b|\bzay\b|\bzị\b|\bzi\b(?=\s*\??\s*$)", " "),
     (r"\bmo\b(?= (lam|ban|co|duoc|mua|nhieu|it|sua|dem|cho|lai)\b)", "nao"),
-    # Central "mô" (= nào) right after the noun it asks about ("nhà cung cấp mô", "hàng mô hết hạn")
-    (r"\b(hang|mon|cap|ncc|khach|vien|tho|ngay|thang|xe|may|loai|nhom|sp|pham|dong|hieu|ben|kenh|ca) mo\b", r"\1 nao"),
     (r"\bcko\b", "cho"), (r"\bkac\b", "cac"), (r"\bxua\b|\bxửa\b", "sua"), (r"\bnuot\b(?= xe)", "luot"),
     (r"\bcat hang\b", "nhap hang"), (r"\bcan date\b", "gan het han"), (r"\bbq\b", "binh quan"),
     (r"\bbnhiu\b|\bbnhieu\b|\bbao nhiu\b|\bbao nhieu\b|\bbn\b|\bbaonhieu\b|\bbao nhjeu\b|\bbao nhieeu\b", "bao nhieu"),
@@ -47,16 +45,12 @@ SLANG = [
     (r"\bmo\b(?=\s*(?:\?|$|nhat|vay|ri|rua))", "nao"), (r"\bthang mo\b", "thang nao"), (r"\bngay mo\b", "ngay nao"),
     (r"\bcai chi\b|\bchi\b(?=\s*(?:\?|$))", "gi"),
     (r"\bnhat\b", "nhat"), (r"\bsl\b", "so luong"),
-    (r"\bth\s*(?=\d{1,2}\s*[/-]\s*\d{2,4})", "thang "), (r"\bt(?=\d{1,2}\s*[/-]\s*\d{4})", "thang "),
-    # "th5 năm 2026", "t5 năm 2026", "th5" alone: a month (ID-28, found by the metamorphic test)
-    (r"\b(?:th|t)\s?(\d{1,2})(?=\s+nam\s+20\d\d\b)", r"thang \1"), (r"\bth(\d{1,2})\b", r"thang \1"),
+    (r"\bth(?=\s*\d{1,2}\s*[/-]\s*\d{2,4})", "thang"), (r"\bt(?=\d{1,2}\s*[/-]\s*\d{4})", "thang "),
     (r"\bth\b", "thang"),
     (r"\bz\b|\bv\b(?=\s*$)|\bvay\b|\bta\b(?=\s*$)|\bha\b(?=\s*$)|\bnhi\b|\bnhe\b|\bri\b(?=\s*$)|\brua\b|\bdo\b(?=\s*$)", " "),
     (r"\b(bang|tra|tra bang|thanh toan|thanh toan bang|don) tm\b", r"\1 tien mat"), (r"\bck\b(?= (va|voi|,|moi|$))", "chuyen khoan"),
     (r"\bpt\b", "phan tram"), (r"%", " phan tram "),
-    # "mình" = the speaker / the shop only at the start or after shop words; inside a name ("Bình Minh", "Văn Minh") it stays
-    (r"^minh\b", "mik"), (r"\b(shop|quan|tiem|ben|cho|cua|hoi|giup|gium|xem|nha|ma) minh\b", r"\1 mik"),
-    (r"\bcty\b", "cong ty"), (r"\bmik\b|\bad\b|\bshop\b|(?<!binh )\bquan\b(?=\s)", " cua hang "),
+    (r"\bcty\b", "cong ty"), (r"\bmik\b|\bminh\b|\bad\b|\bshop\b|(?<!binh )\bquan\b(?=\s)", " cua hang "),
 ]
 _SL = [(re.compile(a), b) for a, b in SLANG]
 
@@ -78,8 +72,6 @@ def _telex_token(t: str) -> str:
     """Undo Telex typing in one accent-free token: 'cuwar'->'cua', 'nhaats'->'nhat', 'tawng'->'tang'."""
     if t in LEXICON or len(t) < 2 or not t.isalpha():
         return t
-    if t.endswith("x") and not re.search(r"aa|aw|ee|oo|ow|uw|dd", t):
-        return t   # "max", "box", "mix": a Latin word of an item name, not a ngã typed as x
     c = t.replace("uwow", "uo").replace("uow", "uo").replace("uw", "u").replace("ow", "o").replace("aw", "a")
     c = re.sub(r"aa", "a", c)
     c = re.sub(r"ee", "e", c)
@@ -92,31 +84,7 @@ def _telex_token(t: str) -> str:
     m = re.fullmatch(r"([a-z]*?[aeiouy])([sfrxj])([cmnptgh]{1,2})", c)
     if m and (m.group(1) + m.group(3)) in LEXICON:
         return m.group(1) + m.group(3)
-    # syllable grammar (ID-28): the token is no Vietnamese syllable but its decoding is one ("xichs", "gaoj", "trets")
-    # ("x" = ngã is left out: Latin words of item names end in x — "Pro Max", "box", "mix")
-    if not is_syllable(t) and not t.endswith("x"):
-        for cand in ((c[:-1] if c[-1] in "sfrj" else None), c, (m.group(1) + m.group(3)) if m and m.group(2) != "x" else None):
-            if cand and cand != t and is_syllable(cand):
-                return cand
     return t
-
-
-_INIT = r"(ngh|ng|nh|ch|gh|gi|kh|ph|qu|th|tr|b|c|d|g|h|k|l|m|n|p|r|s|t|v|x)?"
-_RHYME = (r"(a|ai|ao|au|ay|e|eo|eu|i|ia|ieu|ie|iu|o|oa|oai|oay|oao|oe|oeo|oi|oo|u|ua|uay|uai|ue|ui|uo|uoi|uou|uu|uy|uya|uye|uyu|y|ye|yeu)"
-          r"(c|ch|m|n|ng|nh|p|t)?")
-_SYL = re.compile("^" + _INIT + _RHYME + "$")
-
-
-def is_syllable(t: str) -> bool:
-    """Accent-free Vietnamese syllable: initial consonant + vowel nucleus + final consonant ("xich", "gao", "nuoc")."""
-    if not t.isalpha() or len(t) > 7:
-        return False
-    m = _SYL.match(t)
-    if not m:
-        return False
-    fin = m.group(m.lastindex) if m.lastindex else None
-    # the finals ch / nh only follow a, e, i, y; c / ng never follow i, e alone ... keep the grammar loose but sane
-    return not (fin in ("ch", "nh") and not re.search(r"[aeiy](ch|nh)$", t))
 
 
 def normalize(q: str) -> str:
@@ -205,4 +173,36 @@ def extract_periods(text: str):
                 taken[i] = True
             found.append((p, (a, b)))
     found.sort(key=lambda x: x[1][0])
-    return found
+    return _fix_month_lists(text, found)
+
+
+_LIST_GAP = re.compile(r"^\s*(?:[,;]|va|voi|hoac|roi)?\s*(?:(?:thang\s+)?\d{1,2}\s*(?:[,;]|va|voi|hoac|roi)?\s*)*$")
+_RANGE_GAP = re.compile(r"^\s*(?:den|toi|qua)\s+(?:het\s+)?(?:thang\s+)?$")
+
+
+def _fix_month_lists(text, found):
+    """Enumerations / ranges that share one year: "thang 3, thang 4, thang 5 nam 2025", "thang 5, 6, 7/2025",
+    "tu thang 2 den thang 4/2025".
+
+    The year written once at the end belongs to every month of the list; bare month numbers inside the
+    list ("6" in "thang 5, 6, 7/2025") are months too. Only a gap made of list connectors qualifies, so
+    "thang 3 so voi thang 2/2025" is left alone."""
+    out = [list(x) for x in found]
+    i = len(out) - 2
+    while i >= 0:
+        (p1, (a1, b1)), (p2, (a2, b2)) = out[i], out[i + 1]
+        if p1.get("kind") == "month" and p1.get("y") is None and p2.get("kind") in ("month", "year"):
+            y2 = p2.get("y")
+            gap = text[b1:a2]
+            extra = [int(x) for x in re.findall(r"\d{1,2}", gap)]
+            if y2 is not None and _LIST_GAP.match(gap) and (p2["kind"] == "month" or extra):
+                p1["y"] = y2
+                ins = [[{"kind": "month", "m": m, "y": y2}, (b1, b1)] for m in extra if 1 <= m <= 12]
+                if p2["kind"] == "year":      # "thang 10, 11, 12 nam 2025": the year token is not a period of its own
+                    out[i + 1:i + 2] = ins
+                else:
+                    out[i + 1:i + 1] = ins
+            elif y2 is not None and p2["kind"] == "month" and _RANGE_GAP.match(gap) and p1["m"] <= p2["m"]:
+                p1["y"] = y2
+        i -= 1
+    return [(p, tuple(sp)) for p, sp in out]

@@ -13,6 +13,9 @@ _TELEX = [  # common Telex typing artefacts seen in questions (letters typed, no
     ("nawm", "nam"), ("thangs", "thang"), ("bowts", "bot"), ("vaayj", "vay"), ("cuar", "cua"),
     ("heets", "het"), ("ddaau", "dau"), ("baof", "bao"), ("nhieeu", "nhieu"), ("ddown", "don"),
     ("hangf", "hang"), ("khachs", "khach"), ("ngayf", "ngay"), ("tuaanf", "tuan"), ("nayf", "nay"),
+    ("tieenf", "tien"), ("ddieenj", "dien"), ("ddieen", "dien"), ("thoaij", "thoai"),
+    ("tieengs", "tieng"), ("baans", "ban"), ("muaa", "mua"), ("giar", "gia"), ("trax", "tra"),
+    ("dduwowc", "duoc"), ("troong", "trong"), ("chieens", "chien"), ("bieets", "biet"),
 ]
 
 

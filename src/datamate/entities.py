@@ -16,6 +16,7 @@ CHANNEL_WORDS = [("store", r"tai quay|tai cua hang|tai tiem|truc tiep|tai cho|\b
                  ("zalo", r"zalo"), ("phone", r"dien thoai|goi dien|qua phone"), ("facebook", r"facebook|\bfb\b"),
                  ("shopee", r"shopee"), ("grab", r"grab"), ("tiktok", r"tiktok"), ("lazada", r"lazada"),
                  ("website", r"website|web\b")]
+CHANNEL_WORDS.append(("marketplace", r"san (thuong mai dien tu|tmdt)|marketplace"))
 
 
 class Linker:
@@ -227,4 +228,5 @@ def find_channels(q: str):
 # the same food named in the North and in the South ("lạc" / "đậu phộng", "má lợn" / "má heo", "rán" / "chiên")
 _REGIONAL = [("lon", "heo"), ("lac", "dau phong"), ("dau phu", "dau hu"), ("ran", "chien"), ("ngo", "bap"),
              ("dua", "thom"), ("vung", "me"), ("mi chinh", "bot ngot"), ("hoa qua", "trai cay"), ("sua chua", "da ua"),
-             ("bat", "chen"), ("san", "khoai mi"), ("qua", "trai"), ("coc sac", "cu sac"), ("coc", "ly")]
+             ("bat", "chen"), ("san", "khoai mi"), ("qua", "trai"), ("coc sac", "cu sac"), ("coc", "ly"),
+             ("gang tay", "bao tay"), ("tat chan", "bao chan")]

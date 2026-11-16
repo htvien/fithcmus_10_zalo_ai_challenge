@@ -57,6 +57,9 @@ def threshold(n: str):
 
 def count_threshold(n: str, noun: str = "don"):
     """'tu 4 don tro len', 'it nhat 14 don', 'tren 3 don' -> (cmp, n)"""
+    if noun == "don":
+        n = re.sub(r"\b(bill|hoa don)\b", "don", n)
+        n = re.sub(r"\bdon (?:hang )?khac nhau\b", "don", n)
     for p, c in [(rf"(?:≥|>=)\s*(\d+) {noun}", ">="), (rf"(?:≤|<=)\s*(\d+) {noun}", "<="), (rf"tu (\d+) {noun}\w* tro len", ">="), (rf"(?:it nhat|toi thieu) (\d+) {noun}", ">="),
                  (rf"tu (\d+) {noun}", ">="), (rf"(\d+) {noun}\w* tro len", ">="), (rf"(?:tren|hon|qua) (\d+) {noun}", ">"),
                  (rf"duoi (\d+) {noun}", "<"), (rf"(?:dung|chi) (\d+) {noun}", "==")]:
@@ -87,21 +90,11 @@ class Ctx:
         self.linker = Linker(B)
 
 
-def _is_month_range(ps, n) -> bool:
-    """'từ <month A> đến/tới <month B>', whatever the date format of each end ('T8/2025', '10-2025', 'th6/25')."""
-    ms = [(p, sp) for p, sp in ps if p["kind"] == "month"]
-    if len(ms) != 2 or not all(isinstance(sp, tuple) for _, sp in ms):
-        return bool(len(ms) == 2 and re.search(r"tu thang .{1,12} (?:den|toi|qua) (?:het )?thang", n))
-    (_, s1), (_, s2) = ms
-    return bool(re.search(r"\btu\s+(thang\s+)?$", n[:s1[0]]) and
-                re.fullmatch(r"\s*,?\s*(den|toi|qua|sang)\s+(het\s+)?(thang\s+)?", n[s1[1]:s2[0]]))
-
-
 def _month_range(ps, n, ctx):
     """'từ tháng A đến tháng B' -> every month A..B (inclusive); else the explicit months in order."""
     from .period import add_months, resolve
     months = [p for p, _ in ps if p["kind"] == "month"]
-    if len(months) == 2 and (_is_month_range(ps, n) or re.search(r"tu thang .{1,12} (?:den|toi|qua) (?:het )?thang", n)):
+    if len(months) == 2 and re.search(r"tu thang .{1,12} (?:den|toi|qua) (?:het )?thang", n):
         a, _ = resolve(months[0], ctx.today)
         b, _ = resolve(months[1], ctx.today)
         seq, (y, mm) = [], (a.year, a.month)
@@ -302,7 +295,7 @@ def leftover_content(n: str, notes: dict) -> list[str]:
 
 
 def _has_entity(ir: dict) -> bool:
-    if ir.get("products") or ir.get("customers"):
+    if ir.get("products") or ir.get("customers") or ir.get("entity"):
         return True
     for k in ("filters", "base_filters", "den_filters"):
         # a unit word ("mấy nồi") is not an entity: the rest of the question must still be read
@@ -317,11 +310,11 @@ def plan(question: str, ctx: Ctx):
     # industry-ledger intents (domain.plan_domain) are keyed on explicit ledger words; the leftover-word check
     # of the generic intents does not apply to them
     if ir is not None and ir["op"] not in ("unanswerable", "tradein", "instalments", "warranty", "phones", "deliveries",
-                                           "adjust", "members", "repairs", "catalog", "top_supplier", "debt_due") \
-            and not (ir["op"] == "argtime" and ir.get("grain") in ("hour", "day", "weekday")) \
-            and not (ir["op"] == "top" and ir.get("entity") in ("customer", "product", "staff") and ir.get("single")) \
+                                           "adjust", "members", "repairs", "catalog", "debt_due", "top_supplier") \
             and ir.get("mode") not in ("out_count", "out_list") and not _has_entity(ir):
         left = leftover_content(notes["norm"], notes)
+        if ir.get("mode") == "peak_hour" or (ir.get("op") == "argtime" and ir.get("grain") == "hour"):
+            left = [word for word in left if word not in ("thuong", "dao", "khung", "cao", "diem", "gio", "may")]
         notes["leftover"] = left
         strong = [t for t in left if re.search(r"\d", t) and re.search(r"[a-z]", t)] or (left if len(left) >= 2 else [])
         if strong:
@@ -340,6 +333,9 @@ def _plan(question: str, ctx: Ctx):
         return ir, notes
 
     # ---------------------------------------------------------------- unanswerable by nature
+    from .consistency import _undefined_superlative
+    if _undefined_superlative(n):
+        return done({"op": "unanswerable", "reason": "Tiêu chí chủ quan không được định nghĩa trong rulebook hoặc dữ liệu"})
     if re.search(r"lanh nghe|tay nghe|lich su nhat|de thuong|vui ve|than thien nhat|nhiet tinh nhat|dep trai|xinh|"
                  r"chu dao|khen|phuc vu tot|tan tam|cham chi nhat ve thai do|uy tin nhat|tot bung", n):
         return done({"op": "unanswerable", "reason": "Câu hỏi mang tính chủ quan, dữ liệu không ghi"})
@@ -363,8 +359,9 @@ def _plan(question: str, ctx: Ctx):
     if re.search(r"lai rong|loi rong|loi that|lai that|(tru|tru het|tru xong) (het )?chi phi", n) and P is not None \
             and not re.search(r"\bmon\b|mat hang|san pham|\bnao\b", n):
         return done({"op": "value", "metric": "net_profit", "period": P})
-    if re.search(r"gio cao diem|(dong khach|dat khach|nhieu don) nhat (vao |la |luc )?(may|khung) gio|(may|khung) gio .*(dong khach|dat khach|nhieu don) nhat", n) and P is not None:
-        return done({"op": "argtime", "metric": "orders", "grain": "hour", "mode": "peak_hour", "period": P, "order": "desc"})
+    peak = re.search(r"gio cao diem|khung gio cao diem|(dong khach|dat khach|nhieu don) nhat (?:(?:vao|dao|la|luc) )?(may|khung) gio|(may|khung) gio .*(dong khach|dat khach|nhieu don) nhat|gio (ban (duoc )?)?nhieu don nhat", n)
+    if peak and (P is not None or re.search(r"\bthuong\b", n)):
+        return done({"op": "argtime", "metric": "orders", "grain": "hour", "mode": "peak_hour", "period": P or {"kind": "until"}, "order": "desc"})
 
     from .domain import plan_domain
     try:
@@ -398,15 +395,14 @@ def _plan(question: str, ctx: Ctx):
     is_pct = bool(re.search(r"phan tram|ti le|ty le|ti trong|ty trong", n))
     comparing = bool(re.search(r"tang hay giam|thay doi|hon hay kem|chenh|so voi|so vs|tang giam|tang/giam|tang bao nhieu|giam bao nhieu|nhieu hay it hon|cung ky", n))
 
-    # ---------------------------------------------------------------- cancellations & returns
+    # ---------------------------------------------------------------- cancellations / returns
+    if re.search(r"\b(bi tra|tra ve|tra lai|hoan tra|don (bi )?tra)\b", n) and P:
+        return done({"op": "value", "metric": "return_orders", "period": P})
     if re.search(r"\bhuy\b", n) and not re.search(r"nhieu don huy nhat|hay doi y", n):
         if is_pct:
             return done({"op": "value", "metric": "cancel_rate", "period": P})
         if re.search(r"don|bill|hoa don", n):
             return done({"op": "value", "metric": "cancel_orders", "period": P})
-    if re.search(r"tra don|don tra|hoan don|tra hang|bi tra", n):
-        if re.search(r"don|bill|hoa don|may|bao nhieu|so", n):
-            return done({"op": "value", "metric": "return_orders", "period": P})
 
     # ---------------------------------------------------------------- shift comparison
     if shift_cmp and is_pct:
@@ -457,7 +453,7 @@ def _plan(question: str, ctx: Ctx):
     # ---------------------------------------------------------------- multi (two payment methods / channels)
     pays = find_pay(n)
     chans = find_channels(n)
-    if re.search(r"moi loai|lan luot|moi ben|la bao nhieu, .* la bao nhieu|va doanh thu|va cac don", n):
+    if re.search(r"moi loai|lan luot|moi ben|tung ben|la bao nhieu, .* la bao nhieu|va doanh thu|va cac don", n):
         if len(pays) >= 2 and "doanh thu" in n:
             return done({"op": "multi", "parts": [{"op": "value", "metric": "revenue", "period": P, "filters": {"pay": p}} for p in pays]})
         if len(chans) >= 2 and "doanh thu" in n:
@@ -485,7 +481,8 @@ def _plan(question: str, ctx: Ctx):
         th = threshold(n)
         if th:
             return done({"op": "count_orders_threshold", "period": P, "cmp": th[0], "threshold": th[1]})
-    if re.search(r"mat hang|san pham|\bmon\b|\bsp\b|\bhang\b", n) and re.search(r"xuat hien|co mat|nam trong|co trong|ban duoc|co|dat", n) and re.search(r"\d+ don", n):
+    if re.search(r"mat hang|san pham|\bmon\b", n) and re.search(
+            r"xuat hien|co mat|nam trong|co trong|gop mat|duoc (goi|mua|dat|ban)|(goi|mua|ban|dat) (o|trong)|\bo trong\b", n):
         ct = count_threshold(n)
         if ct:
             return done({"op": "count_products_orders", "period": P, "cmp": ct[0], "n": ct[1]})
@@ -500,35 +497,33 @@ def _plan(question: str, ctx: Ctx):
         f = clean(filters_from(n, ctx, allow=("products", "category", "pay", "channel")))
         return done({"op": "argtime", "grain": "day", "metric": metric, "period": P, "filters": f,
                      "order": "asc" if re.search(r"thap nhat|it nhat|e nhat|vang nhat", n) else "desc"})
-    if re.search(r"gio cao diem|khung gio|gio nao|thoi diem cao diem|khung thoi gian cao diem|(?:gio|khung gio|thoi gian) (?:ban )?(?:duoc )?(?:nhieu don|dat khach|dong khach)", n):
+    if re.search(r"gio cao diem|khung gio|gio nao", n):
         return done({"op": "argtime", "grain": "hour", "metric": "orders", "period": P})
     if re.search(r"thu may(?! cu)|thu nao trong tuan", n):
         return done({"op": "argtime", "grain": "weekday", "metric": "revenue", "period": P})
 
     # ---------------------------------------------------------------- rulebook vocabulary (definitional superlatives)
-    if re.search(r"khach (?:hang )?(?:trung thanh|than thiet)(?: nhat)?|ai la khach (?:hang )?(?:trung thanh|than thiet)|khach (?:hang )?(?:den )?mua nhieu ngay nhat", n):
+    if re.search(r"khach (hang )?(trung thanh|than thiet)", n):
         return done({"op": "top", "entity": "customer", "metric": "days", "period": P, "k": 1, "order": "desc", "single": True})
-    if re.search(r"khach (?:hang )?sop(?: nhat)?|ai la khach (?:hang )?sop|khach (?:hang )?sop la ai|khach (?:hang )?chi tieu (?:manh|bao|lon) nhat|khach (?:hang )?(?:co )?(?:aov|gia tri trung binh|gia tri binh quan)(?: moi)? don cao nhat", n):
+    if re.search(r"khach (hang )?sop", n):
         return done({"op": "top", "entity": "customer", "metric": "aov", "period": P, "k": 1, "order": "desc",
                      "single": True, "min_orders": 3})
     if re.search(r"khach (hang )?hay doi y nhat|doi y nhieu nhat", n):
         return done({"op": "top", "entity": "customer", "metric": "cancel_orders", "period": P, "k": 1, "order": "desc",
                      "single": True})
-    if re.search(r"(?:nhan vien|\btho\b|nguoi) (?:nao )?cham chi(?: nhat)?|ai la (?:nhan vien|\btho\b) cham chi(?: nhat)?|(?:nhan vien|\btho\b) (?:di )?lam nhieu ngay nhat", n):
+    if re.search(r"(nhan vien|\btho\b|nguoi) (nao )?cham chi nhat|cham chi nhat", n):
         return done({"op": "top", "entity": "staff", "metric": "days", "period": P, "k": 1, "order": "desc", "single": True})
-    if re.search(r"(?:mat hang|san pham|mon|hang|sp) (?:nao )?(?:duoc )?(?:ua chuong|ua thich|pho bien)(?: nhat)?|(?:mat hang|san pham|mon|hang|sp) (?:xuat hien|co mat) trong nhieu don(?: hang)? nhat", n):
+    if re.search(r"(mat hang|san pham|mon|hang|sp) (nao )?(duoc )?(khach )?(ua chuong|pho bien)", n):
         return done({"op": "top", "entity": "product", "metric": "orders", "period": P, "k": 1, "order": "desc", "single": True})
-    if re.search(r"(?:nha cung cap|ncc) (?:chinh|chu luc|nhieu phieu|nhieu lan)", n) and P:
-        return done({"op": "top_supplier", "period": P, "count": True})
     if re.search(r"ngay (nao )?(dat khach|dong khach) nhat|ngay dat khach nhat", n):
         return done({"op": "argtime", "grain": "day", "metric": "orders", "period": P, "order": "desc"})
-    wdm = re.search(r"(?:trung binh|binh quan).{0,15}?(?:ngay )?(thu (?:hai|ba|tu|nam|sau|bay|[2-7])|chu nhat)|(thu (?:hai|ba|tu|nam|sau|bay|[2-7])|chu nhat).{0,15}?(?:trung binh|binh quan)", n)
+    wdm = re.search(r"(?:trung binh|binh quan|bq) (?:moi )?(?:ngay )?(thu (hai|ba|tu|nam|sau|bay|2|3|4|5|6|7)|chu nhat)", n)
+    if not wdm and re.search(r"trung binh|binh quan|bq", n):   # "các ngày thứ 3 tháng này trung bình 1 ngày ..."
+        wdm = re.search(r"(?:cac|moi) (?:ngay )?(thu (hai|ba|tu|nam|sau|bay|2|3|4|5|6|7)|chu nhat)\b", n)
     if wdm:
-        raw_m = wdm.group(1) or wdm.group(2)
         WD = {"hai": 0, "2": 0, "ba": 1, "3": 1, "tu": 2, "4": 2, "nam": 3, "5": 3, "sau": 4, "6": 4, "bay": 5, "7": 5}
-        sub = raw_m.replace("thu ", "").strip()
-        wd = 6 if "chu nhat" in raw_m else WD.get(sub, 0)
-        base = "orders" if re.search(r"bao nhieu don|may don|so don", n) else "revenue"
+        wd = 6 if "chu nhat" in wdm.group(1) else WD[wdm.group(2)]
+        base = "orders" if re.search(r"(bao nhieu|may|mi|so) (don|phieu|luot|nuot)|so don|(luot|nuot) xe", n) else "revenue"
         f = clean(filters_from(n, ctx, allow=("products", "category", "pay", "channel")))
         return done({"op": "value", "metric": f"avg_per_weekday:{base}:{wd}", "period": P, "filters": f})
 

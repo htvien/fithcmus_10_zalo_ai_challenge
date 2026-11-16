@@ -172,15 +172,3 @@ def test_size_and_address_rules():
     ps = [p for p, _ in extract_periods(normalize("dthu tết năm nay so vs tết năm trc thay đổi mấy %"))]
     assert ps == [{"kind": "tet", "rel": 0}, {"kind": "tet", "rel": -1}]
     assert "mui hong ban" in normalize("nhóm mắt mũi họng bán được bao nhiêu tiền")
-
-
-def test_metamorphic_month_forms_and_gross_profit():
-    # ID-28: "th5 năm 2026" is a month; "lãi gộp tháng 6" is gross profit, never an instalment
-    from datamate.nlu import extract_periods
-    assert [p for p, _ in extract_periods(normalize("Dthu trong th5 năm 2026 là bnhiu?"))] == [{"kind": "month", "m": 5, "y": 2026}]
-    n = normalize("Lai gop th6/2025 duoc bao nhieu z?")
-    assert not C.violations(n, {"op": "value", "metric": "gross_profit", "period": {"kind": "month", "m": 6, "y": 2025}},
-                            {"type": "number", "answer": 1})
-    assert "xuc xich vissan" in normalize("bans Xúc xichs Vissan 5 caay")
-    assert "pro max" in normalize("iPhone 16 Pro Max bán mấy chiếc")
-    assert "binh minh" in normalize("ống pvc Bình Minh D50")

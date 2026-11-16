@@ -4,7 +4,6 @@ import os
 import sys
 
 import pytest
-hypothesis = pytest.importorskip("hypothesis")
 from hypothesis import given, strategies as st
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))

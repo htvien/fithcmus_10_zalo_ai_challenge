@@ -131,9 +131,9 @@ ORDER = {
     "order_disc": ["giam gia hd", "giam gia", "tien giam", "chiet khau", "ck", "bot"],
     "shipping": ["phi ship", "phi van chuyen"],
     "vat": ["thue gtgt", "vat"],
-    "total": ["tong sau giam gia", "tong thanh toan", "tong bill", "tong don", "tong tien", "tong phieu", "thanh toan",
-              "phai thu", "thanh tien", "tong"],
-    "paid": ["khach da tra", "da tra", "khach tra", "da thu"],
+    "total": ["tong sau giam gia", "tong thanh toan", "tong bill", "tong don", "tong tien", "tong phieu", "phai thu",
+              "thanh toan", "thanh tien", "tong"],
+    "paid": ["khach da tra", "da tra", "khach tra", "da thu", "thanh toan"],
     "debt": ["con no", "chua tra", "con lai", "du no", "cong no", "con phai thu", "no"],
 }
 PAYMENT = {

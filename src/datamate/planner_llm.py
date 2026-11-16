@@ -463,24 +463,7 @@ def repair_semantics(tp: dict, norm_question: str | None) -> list[str]:
         tp["metric"] = "orders" if re.search(r"\b(nhieu|it|so) ?(don|dh|hoa don|lan mua)\b", q) else "revenue"
         tp.pop("min_orders", None)
         fixes.append(f"metric aov -> {tp['metric']} (order value not asked)")
-    if tp.get("op") == "top" and tp.get("entity") == "customer" and q:
-        if re.search(r"\b(trung thanh|than thiet)\b", q) and tp.get("metric") != "days":
-            tp["metric"] = "days"
-            fixes.append("loyal customer -> metric days (rulebook)")
-        elif re.search(r"\bsop\b", q) and tp.get("metric") != "aov":
-            tp["metric"] = "aov"
-            tp["min_orders"] = 3
-            fixes.append("big spender -> metric aov with min_orders=3 (rulebook)")
-    if tp.get("op") == "top" and tp.get("entity") == "product" and q:
-        if re.search(r"\b(ua chuong|ua thich|pho bien)\b", q) and tp.get("metric") != "orders":
-            tp["metric"] = "orders"
-            fixes.append("popular product -> metric orders (rulebook)")
-    if q and re.search(r"\b(gio cao diem|khung gio cao diem)\b", q) and (tp.get("op") != "argtime" or tp.get("grain") != "hour"):
-        tp["op"] = "argtime"
-        tp["grain"] = "hour"
-        tp["metric"] = "orders"
-        fixes.append("peak hour -> argtime grain hour metric orders (rulebook)")
-    if tp.get("op") == "top_supplier" and re.search(r"\b(nha cung cap|ncc) (chinh|chu luc)\b", q) and not tp.get("count"):
+    if tp.get("op") == "top_supplier" and re.search(r"\b(nha cung cap|ncc) chinh\b", q) and not tp.get("count"):
         tp["count"] = True
         fixes.append("main supplier -> most purchase slips (rulebook)")
     fixes += _repair_month_yy(tp, q)
@@ -692,4 +675,3 @@ def _channel_synonyms(v, B):
             if len(hit) >= 1:
                 return hit
     return []
-

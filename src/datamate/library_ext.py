@@ -217,6 +217,25 @@ def purchase_minus_sales(E, a, b, products, unit=None):
     return v
 
 
+def purchase_quantity(E, a, b, products, unit=None):
+    PL, _ = _pur(E)
+    if PL is None:
+        E.absent("purchase", "Dữ liệu không ghi chi tiết nhập hàng")
+    df = PL[(~PL["cancelled"]) & PL["prod_key"].isin(products)]
+    df = df[[d is not None and a <= d <= b for d in df["date"]]]
+    if "qty_base" not in df:
+        raise NotSupported("Không có số lượng nhập quy đổi")
+    total = 0.0
+    for product in products:
+        factor = factor_for(E, product, unit)
+        if factor is None:
+            raise NotSupported("Không có quy đổi đơn vị nhập được hỏi")
+        total += float(df.loc[df["prod_key"] == product, "qty_base"].fillna(0).sum()) / factor
+    E.trace.append({"fn": "library_ext.purchase_quantity", "inputs": {"start": str(a), "end": str(b),
+                    "products": list(products), "unit": unit}, "output": total})
+    return total
+
+
 # =============================================================================== price (§5)
 def price_on(E, D, products, unit=None):
     """Unit price per *base unit* written on sales lines of day D, before line discount, all statuses."""

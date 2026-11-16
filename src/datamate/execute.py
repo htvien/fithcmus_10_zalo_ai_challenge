@@ -239,6 +239,11 @@ def _op_pur_minus_sales(ir, E):
     return {"type": "number", "answer": num(X.purchase_minus_sales(E, a, b, ir["products"], ir.get("unit")))}
 
 
+def _op_pur_qty(ir, E):
+    a, b = E.period(ir["period"])
+    return {"type": "number", "answer": num(X.purchase_quantity(E, a, b, ir["products"], ir.get("unit")))}
+
+
 def _op_price_on(ir, E):
     D = _d(ir["date"])
     if D > E.today:
@@ -307,7 +312,7 @@ def _op_stock(ir, E):
 
 EXT_OPS = {"debt": _op_debt, "debt_flow": _op_debt_flow, "pur_value": _op_pur_value, "top_supplier": _op_top_supplier,
            "avg_pur_price": _op_avg_pur_price, "pur_minus_sales": _op_pur_minus_sales, "price_on": _op_price_on,
-           "price_effect": _op_price_effect, "unsold": _op_unsold, "stock": _op_stock}
+           "price_effect": _op_price_effect, "unsold": _op_unsold, "stock": _op_stock, "pur_qty": _op_pur_qty}
 
 
 def _op_lots(ir, E):

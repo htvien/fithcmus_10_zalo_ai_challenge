@@ -121,3 +121,22 @@ python -m pytest -q tests/                                                      
 | Train, hybrid, same recorded LLM texts + new post-processing (ID-17) | **0.953** | 2873 / 15 / 112 | `eval/replay_llm.py`; guards are in-sample. The schema-order fix needs a GPU rerun |
 | Public, hybrid (replayed) | not scorable locally | 85% answered | `submissions/public_hybrid_replay_20261110.jsonl` |
 | 2×RTX 5090 timing / determinism | not yet measured | — | `tools/docker_validate.sh`, `tools/bench_vllm.py` |
+
+## 7. Upgrade ID-28: answer guard and calibration (added after the numbers in §6)
+
+The §6 table is historical (earlier code state). Changes since then:
+
+- `src/datamate/sanity.py`, called from `run.py::solve_business` after fusion and voting. An answer that cannot be right
+  (negative / fractional count, share above 100 %, cancel rate outside 0-100, NaN, impossible date, empty or ragged
+  table, series length different from its periods, more items than `k`) becomes an abstain, decision label `<decision>+guard`,
+  reasons in `logs/questions.jsonl` under `sanity`. Switch: `fusion.sanity` (default `true`).
+- `fusion.gate_table`: path to a JSON `{"abstain": [["rules_only", "value"], ...]}`. Every answer whose decision (label before
+  `+`) and plan op match a pair is turned into an abstain. Default `null` (nothing gated). The gate can only remove answers.
+- `eval/calibrate.py`: per (decision, op) right / wrong / precision from a scored run, a gate table for the pairs below
+  break-even (0.5 + margin, at least `--min-n` answers), and `--lot` = leave-one-**type**-out estimate of the gate's value
+  (gate chosen on the other business types, applied to the held-out one). Break-even is 50 %: an answered question below it
+  costs points.
+- `tests/test_sanity.py`: unit tests, calibrate end to end, and a real `run.main` run with and without a gate table.
+
+Recommended loop: run train with the rule planner and with the hybrid planner, run `eval/calibrate.py ... --types types.json --lot`,
+look at the leave-one-type-out line, and only then set `fusion.gate_table`.

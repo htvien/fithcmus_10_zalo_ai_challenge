@@ -98,7 +98,9 @@ def classify(t: RawTable) -> tuple[str, dict]:
     custish = ("customer" in has or any(k in S.LINE["cust_name"] or k in ("ten kh", "ten_kh") for k in keys)) \
         and not qtyish and not amountish
     prodname = any(k in S.LINE["prod_name"] for k in keys if not (custish and k == "hang"))
-    if _has(keys, r"^hoat chat$", r"thanh phan chinh", r"ke don", r"ban theo don"):
+    # "Giá bán theo đơn vị quy đổi" belongs to a conversion table; it
+    # contains the words "bán theo đơn" but is not a prescription flag.
+    if _has(keys, r"^hoat chat$", r"thanh phan chinh", r"^(thuoc )?ke don$", r"^ban theo don$"):
         return "drug", kinds
     if _has(keys, r"^ghi tat$"):
         return "aliases", kinds
@@ -839,7 +841,9 @@ def raw_evidence(B: Business) -> str:
             if isinstance(tabs, list):
                 for t in tabs:
                     if hasattr(t, "df") and t.df is not None:
-                        cols += [S.colkey(c) for c in t.df.columns]
+                        # Export templates retain columns such as gender/address
+                        # even when the shop never records a single value.
+                        cols += [S.colkey(c) for c in t.df.columns if not t.df[c].map(is_blank).all()]
         # README: only the names it puts in bold (column names, ledger terms), not its free text — a sentence such
         # as "khách lẻ nếu không lưu" or "không ghi nợ" is no evidence that the shop records stock or debt (ID-25)
         bold = re.findall(r"\*\*([^*]{1,60})\*\*", B.readme or "")

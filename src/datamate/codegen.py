@@ -168,9 +168,8 @@ def run_code(code: str, B, today: dt.date, cal=None, timeout_s: int = 10):
         env["lines"]["_d"] = pd.to_datetime(pd.Series(env["lines"]["date"], index=env["lines"].index), errors="coerce")
     if env["orders"] is not None and "_d" not in env["orders"]:
         env["orders"]["_d"] = pd.to_datetime(pd.Series(env["orders"]["date"], index=env["orders"].index), errors="coerce")
-    has_alarm = hasattr(signal, "SIGALRM")
     old = None
-    if has_alarm:
+    if hasattr(signal, "SIGALRM"):
         try:
             old = signal.signal(signal.SIGALRM, _alarm)
             signal.alarm(timeout_s)
@@ -179,7 +178,7 @@ def run_code(code: str, B, today: dt.date, cal=None, timeout_s: int = 10):
     try:
         exec(compile(code, "<generated>", "exec"), env)  # noqa: S102 - restricted namespace, see FORBIDDEN
     finally:
-        if has_alarm and old is not None:
+        if old is not None and hasattr(signal, "SIGALRM"):
             signal.alarm(0)
             signal.signal(signal.SIGALRM, old)
     if "result" not in env:

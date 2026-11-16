@@ -63,7 +63,7 @@ def plan_ext(n: str, ps, ctx):
 
     # ------------------------------------------------------------------ purchases
     if re.search(r"\bnhap\b|nha cung cap|phieu nhap|\bncc\b", n):
-        if re.search(r"nhap tru (so )?ban|chenh (lech )?nhap va ban|nhap tru di ban|so nhap tru so ban", n) and P:
+        if re.search(r"nhap(?: (?:vo|vao|ve|zia|z ia))? tru (?:tong |so )?(?:\w+ )?ban|chenh (lech )?nhap va ban|nhap tru di ban|so nhap tru so ban", n) and P:
             prods = _prod(n, ctx)
             if prods:
                 return {"op": "pur_minus_sales", "period": P, "products": prods, "unit": _unit(n)}
@@ -73,12 +73,16 @@ def plan_ext(n: str, ps, ctx):
             if prods:
                 return {"op": "avg_pur_price", "period": P, "products": prods, "unit": _unit(n)}
             return None
+        if P and re.search(rf"(?:bao nhieu|may|so) ({UNIT_WORDS})\b", n) and not re.search(r"\bban\b|tien|gia tri", n):
+            prods = _prod(n, ctx)
+            if prods:
+                return {"op": "pur_qty", "period": P, "products": prods, "unit": _unit(n)}
         if re.search(r"nha cung cap|\bncc\b", n) and P:
-            if re.search(r"nha cung cap chinh|chu luc|nhieu phieu|nhieu lan", n):
+            if re.search(r"(?:nha cung cap|ncc)?\s*(?:chinh|chu luc)|nhieu phieu|nhieu lan", n):
                 return {"op": "top_supplier", "period": P, "count": True}
             if re.search(r"nhieu (tien )?nhat|cao nhat|lon nhat", n):
                 return {"op": "top_supplier", "period": P, "count": False}
-            return None
+            return {"op": "top_supplier", "period": P, "count": True}
         if P and re.search(r"tien|gia tri|bao nhieu", n) and not _prod(n, ctx):
             return {"op": "pur_value", "period": P}
         return None
@@ -146,7 +150,7 @@ def plan_ext(n: str, ps, ctx):
                 return None
             D = days[0] if days else ctx.today
             return {"op": "lots", "mode": "earliest", "date": D.isoformat(), "products": prods}
-        mN = re.search(r"(?:trong|toi|trong vong) (\d+) ngay (?:toi|nua|sap toi|tiep theo)", n)
+        mN = re.search(r"\b(\d+) ngay (?:toi|nua|sap toi|tiep theo)\b", n)
         rng = re.search(rf"tu (?:ngay )?{_DAYRX} (?:den|toi) (?:het )?(?:ngay )?{_DAYRX}", n)
         ir = None
         if rng:

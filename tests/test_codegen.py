@@ -4,6 +4,8 @@ import glob
 import os
 import sys
 
+import signal
+
 import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
@@ -44,9 +46,7 @@ def test_runs_on_canonical_business(tmp_path):
     assert len(B.lines) == n_before  # generated code works on copies
 
 
-import signal
-
-@pytest.mark.skipif(not hasattr(signal, "SIGALRM"), reason="SIGALRM is POSIX only")
+@pytest.mark.skipif(not hasattr(signal, "SIGALRM"), reason="SIGALRM requires Unix/Linux")
 def test_timeout():
     with pytest.raises(CG.Timeout):
         CG.run_code("x = 0\nwhile True:\n    x += 1", None, dt.date(2026, 1, 1), timeout_s=1)

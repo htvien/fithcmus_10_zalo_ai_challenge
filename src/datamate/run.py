@@ -45,13 +45,23 @@ def load_biz(data_root: str, biz: str, cache_dir: str | None):
     if cache_dir:
         cp = os.path.join(cache_dir, f"{biz}_{code_hash()}.pkl")
         if os.path.exists(cp):
-            with open(cp, "rb") as f:
-                return pickle.load(f)
+            try:
+                with open(cp, "rb") as f:
+                    return pickle.load(f)
+            except (EOFError, pickle.UnpicklingError):
+                pass  # a prior interrupted writer left an incomplete cache
     B = build_business(path, biz)
     if cp:
+        import tempfile
         os.makedirs(cache_dir, exist_ok=True)
-        with open(cp, "wb") as f:
-            pickle.dump(B, f)
+        fd, tmp = tempfile.mkstemp(prefix=f"{biz}_", suffix=".tmp", dir=cache_dir)
+        try:
+            with os.fdopen(fd, "wb") as f:
+                pickle.dump(B, f)
+            os.replace(tmp, cp)
+        finally:
+            if os.path.exists(tmp):
+                os.unlink(tmp)
     return B
 
 
@@ -178,49 +188,6 @@ def vote(ans, decision, a0, a1, a3, policy: dict, norm=None, ir0=None, ir1=None,
     return ans, decision
 
 
-def sanitize_answer(ans: dict, decision: str, q_norm: str | None) -> tuple[dict, str]:
-    """Post-execution semantic sanity checks (AlphaCodium / Flow Engineering):
-    Under Penalized Accuracy (PA: Correct=+1, Wrong=-1, Abstain=0),
-    filtering out physically or business-wise impossible answers yields strictly positive expected value.
-    """
-    if not ans or ans.get("type") in ("abstain", "unanswerable"):
-        return ans, decision
-
-    import re
-    t = ans.get("type")
-    val = ans.get("answer")
-    q = q_norm or ""
-
-    # 1. Negative Number Guard: counts, revenues, stock, debt cannot be negative
-    # unless question explicitly asks for change/comparison/difference
-    if t == "number" and isinstance(val, (int, float)) and val < 0:
-        is_cmp = bool(re.search(r"tang|giam|thay doi|hon|kem|chenh|so voi|so vs|cung ky", q))
-        if not is_cmp:
-            return {"type": "abstain"}, decision + "+sanity_negative"
-
-    # 2. Percentage Range Guard: Growth can be negative (e.g. -19.87%), but cannot decrease by more than 100%
-    if t == "percent" and isinstance(val, (int, float)):
-        if val < -100.0:
-            return {"type": "abstain"}, decision + "+sanity_percent_underflow"
-
-    # 3. Unit vs Money Mismatch Guard
-    # If explicitly asking for item count (mấy ly, bao nhiêu lon/hộp/gói/cái) and NOT asking for money/revenue:
-    if t == "number" and isinstance(val, (int, float)) and val >= 500000:
-        has_qty_unit = bool(re.search(r"\b(bao nhieu|may|bn) (ly|chai|lon|hop|vi|cai|chiec|mon|goi|to|noi|bat|binh|cuon|kg|gam|lit)\b", q))
-        has_money_word = bool(re.search(r"\b(tien|dong|doanh thu|thu ve|gia|vnd|k|trieu|cu)\b", q))
-        if has_qty_unit and not has_money_word:
-            return {"type": "abstain"}, decision + "+sanity_unit_mismatch"
-
-    # 4. Tiny Revenue Guard: A retail shop's revenue/money cannot be 1 to 50 VND
-    if t == "number" and isinstance(val, (int, float)) and 0 < val <= 50:
-        is_pure_money = bool(re.search(r"\b(doanh thu|thu ve|thu duoc|tien ban|tong tien|bao nhieu tien|may dong)\b", q))
-        has_count_word = bool(re.search(r"\b(don|dh|hoa don|phieu|luot|khach|ly|mon|mat hang|ngay)\b", q))
-        if is_pure_money and not has_count_word:
-            return {"type": "abstain"}, decision + "+sanity_tiny_money"
-
-    return ans, decision
-
-
 def rules_row(q, B, load_err, cal):
     """Rule planner for one question: [q, as_of_date, answer or None, log, seconds]."""
     t0 = time.time()
@@ -300,7 +267,7 @@ _FILTERED_OPS = ("value", "compare", "share", "series", "trend", "argtime", "cou
 from .nlu import normalize  # noqa: E402
 
 
-def plan_from_text(text, g, B, today, log, tag, cal, hints=None):
+def plan_from_text(text, g, B, today, log, tag, cal, hints=None, linker=None):
     """Shared by the runner and eval/replay_llm.py (re-scores logged LLM outputs without a GPU)."""
     from .planner_llm import concept_guard, parse_json, repair_periods, repair_semantics, resolve_plan
     g = g or {}
@@ -319,7 +286,7 @@ def plan_from_text(text, g, B, today, log, tag, cal, hints=None):
         log[f"status_{tag}"] = "unanswerable"
         return {"type": "unanswerable", "reason": tp.get("reason") or "Dữ liệu không đủ để trả lời"}, tp, []
     try:
-        ir, probs = resolve_plan(tp, B, today)
+        ir, probs = resolve_plan(tp, B, today, linker=linker)
     except Exception as e:
         log[f"status_{tag}"] = f"error: {e!r}"
         return None, None, []
@@ -370,6 +337,11 @@ class Solver:
         self.cfg, self.cal = cfg, cal
         self.mode = cfg.get("planner", "rules")
         self.backend, self.fewshot, self.model_load_s = None, None, 0.0
+        from .sanity import GateTable
+        gp = (cfg.get("fusion") or {}).get("gate_table")
+        if gp and not os.path.isabs(gp) and not os.path.exists(gp):
+            gp = os.path.join(os.path.dirname(os.path.dirname(_SRC)), gp)   # relative to the repo root
+        self.gate = GateTable(gp if gp and os.path.exists(gp) else None)
         if self.mode in ("llm", "hybrid"):
             from .llm import make_backend
             from .planner_llm import FewShot
@@ -591,7 +563,16 @@ class Solver:
                             ans, decision = A2[i], "codegen_unanswerable"
                     elif pol.get("accept_codegen", False):
                         ans, decision = A2[i], "codegen"
-            ans, decision = sanitize_answer(ans, decision, log.get("norm") or q["question"])
+            # ID-28: structural impossibilities and measured-loss (decision, op) pairs become abstains
+            from .sanity import guard, used_plan
+            ir0_ = log.get("plan_rules")
+            if use_llm:
+                cand = (None if self.mode == "llm" else a0, ir0_, A1[i], IR1[i], A3[i], IR3[i], A0R[i], IR0R[i])
+            else:
+                cand = (a0, ir0_, None, None, None, None, None, None)
+            ans, decision, why = guard(ans, decision, used_plan(ans, *cand), pol, self.gate)
+            if why:
+                log["sanity"] = why
             rec = {"id": q["id"], **ans}
             log["thinking"] = think[i] or None
             log["decision"] = decision

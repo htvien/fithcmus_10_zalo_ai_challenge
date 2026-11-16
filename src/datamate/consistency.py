@@ -171,7 +171,9 @@ def violations(norm: str | None, ir: dict | None, ans: dict | None) -> list[str]
     q, t, op = norm.strip(), ans.get("type"), ir.get("op")
     q = re.sub(r"\d\s*(%|phan tram)", " ", q)  # "Efticol 0,9%" is part of a product name
     v = []
-    if _THRESH.search(q) and not _has_key(ir, ("threshold", "min_age", "buckets", "min_orders", "cmp")) \
+    # One matching item is existential membership, already expressed by the line filter.
+    threshold_q = re.sub(r"\bit nhat (mot|1) (mat hang|san pham|mon)\b", "", q)
+    if _THRESH.search(threshold_q) and not _has_key(ir, ("threshold", "min_age", "buckets", "min_orders", "cmp")) \
             and op in ("value", "series", "compare", "top", "share"):
         v.append("threshold")
     if _PCT.search(q) and not _WHICH.search(q) and t not in _ANS_PCT and t not in _ANS_MULTI and t != "boolean":
@@ -187,7 +189,8 @@ def violations(norm: str | None, ir: dict | None, ans: dict | None) -> list[str]
     if (_LASTN.search(q) or _TO_TODAY.search(q)) and _main_kind(ir) in ("today", "yesterday", "day"):
         v.append("window")
     metrics = {d.get("metric") for d in _walk(ir) if isinstance(d.get("metric"), str)}
-    if _AOV.search(q) and "aov" not in metrics and op in ("value", "compare", "series", "top", "argtime"):
+    if _AOV.search(q) and "aov" not in metrics and not any(m.startswith("avg_per_weekday:") for m in metrics) \
+            and op in ("value", "compare", "series", "top", "argtime"):
         v.append("per order")
     if "aov" in metrics and not _AOV.search(q) and not _AOV_LOOSE.search(q):
         v.append("per order not asked")
@@ -205,7 +208,7 @@ def violations(norm: str | None, ir: dict | None, ans: dict | None) -> list[str]
         v.append("purchases not asked")
     if _main_kind(ir) == "day" and months_asked(q) and not re.search(r"\b\d{1,2}/\d{1,2}/\d{2,4}\b|\bngay \d|\bmung \d|\bhom \d", q):
         v.append("month read as a day")
-    if re.search(r"\b(het han|han dung|han su dung|hsd|can date)\b", q) and op != "lots":
+    if re.search(r"\b(het han|han dung|han su dung|hsd|can date)\b", q) and op not in ("lots", "debt_due", "instalments"):
         v.append("expiry window not in plan")
     if re.search(r"\btrung binh\b[^?]*\b(1|mot|moi) ngay\b|\bmoi (ngay )?thu (hai|ba|tu|nam|sau|bay|\d)\b|\bcac ngay thu\b", q) \
             and op == "value" and ir.get("metric") in ("orders", "revenue", "qty", "customers"):
@@ -217,11 +220,11 @@ def violations(norm: str | None, ir: dict | None, ans: dict | None) -> list[str]
         v.append("yes/no trend")
     if _WHICH_ENTITY.search(q) and t in ("number", "percent") and not _ASK.search(q):
         v.append("which entity")
-    if _MONEY.search(q) and op in ("value", "compare", "series", "top") and ir.get("metric") in ("orders", "qty", "customers") \
+    if _MONEY.search(q) and op in ("value", "compare") and ir.get("metric") in ("orders", "qty", "customers") \
             and not _ORDERS_ASK.search(q) and not _QTY_ASK.search(q):
         v.append("money")
     if _unit_ask(q) and not _MONEY.search(q) and not re.search(r"\b(tien|dong|doanh thu|thu ve|gia|phan tram)\b", q) \
-            and op in ("value", "compare", "series", "top") and ir.get("metric") in ("revenue", "gross_profit"):
+            and op in ("value", "compare", "series") and ir.get("metric") == "revenue":
         v.append("quantity asked")
     if _PURCHASE.search(q) and op in ("value", "compare", "series") and ir.get("metric") == "revenue":
         v.append("purchases")
@@ -287,8 +290,7 @@ _NET = re.compile(r"\b(lai|loi|loi nhuan|tien loi) (rong|that|thuc)\b|\btru (het
 _TRIPS = re.compile(r"\b(dot|chuyen) (giao|hang|xe|cho)\b|\bmay dot\b|\bbao nhieu dot\b|\b\d+ dot\b|\bdot giao\b|\bxe (da )?(giao|cho)\b")
 _TRADEIN = re.compile(r"\bthu (mua |lai )?may cu\b|\bmay cu (thu|khach (dua|doi|ban))\b|\btien may cu\b|\bdoi may cu\b")
 _PAYS = re.compile(r"\bkhach (phai|can) tra\b")
-# "góp" (instalment) folds like "gộp" (gross): never after "lãi / lời" ("lãi gộp tháng 6" is gross profit; ID-28)
-_INSTAL = re.compile(r"\b(tra gop|ky gop|tien gop|(?<!lai )(?<!loi )gop thang|chua gop|cham gop|qua han gop|hop dong (tra )?gop|(?<!lai )(?<!loi )gop (du|het (tien|ky|no)|tien|ky))\b|(?<!lai )(?<!loi )\bgop\b[^?]*\bky\b")
+_INSTAL = re.compile(r"\b(tra gop|ky gop|tien gop|chua gop|cham gop|qua han gop|hop dong (tra )?gop|gop (du|het (tien|ky|no)|tien|ky))\b|(?<!lai )(?<!loi )\bgop thang\b|(?<!lai )(?<!loi )\bgop\b[^?]*\bky\b")
 _WARRANTY = re.compile(r"\bbao hanh\b")
 _GENDER = re.compile(r"\bkhach (hang )?(nu\b|nam\b(?! (nay|ngoai|truoc|roi|\d)))")
 _CATEGORY = re.compile(r"\bnhom (hang )?(?!khach|tuoi|no\b|nao|hang nao|thuoc nao)([a-z]+( [a-z]+)?)")
@@ -350,7 +352,7 @@ def _domain_facets(q, ir, ans, op, t, metrics) -> list[str]:
         v.append("unit count: only items whose base unit is that unit")   # RB §3 "Bán được bao nhiêu <đơn vị>"
     if t == "percent" and not _PCT_WORDS.search(q):
         v.append("percent not asked")
-    if _ALL_KINDS.search(q):
+    if _ALL_KINDS.search(re.sub(r"\btong so (?!(?:[1-4])\b)", "so ", q)):
         for d in _walk(ir):
             f = d.get("filters") if isinstance(d.get("filters"), dict) else {}
             if isinstance(f.get("products"), list) and len(f["products"]) == 1 and op in ("share", "value", "compare"):
@@ -363,7 +365,8 @@ def _domain_facets(q, ir, ans, op, t, metrics) -> list[str]:
         v.append("which entity")
     if re.search(r"\b(bao nhieu|may|mi|bn) ky\b", q) and t in ("string", "list", "table"):
         v.append("count asked")
-    if _JOB.search(q) and op in ("value", "share", "top", "compare") and not _has_key(ir, ("job",)) \
+    job_q = re.sub(r"\blam cong lai\b", "", q)
+    if _JOB.search(job_q) and op in ("value", "share", "top", "compare") and not _has_key(ir, ("job",)) \
             and re.search(r"\b(luot xe|phieu sua|sua xe|phieu)\b", q):
         v.append("repair job not in plan")
     if (_PURCHASE.search(q) or re.search(r"\bnhap (vo|vao)\b", q)) and (op in ("stock", "unsold") or (
