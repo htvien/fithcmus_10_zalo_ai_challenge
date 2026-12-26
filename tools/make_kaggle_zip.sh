@@ -3,6 +3,6 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 rm -f kaggle/datamate-code.zip
-zip -qr kaggle/datamate-code.zip src configs eval tools tests training_code/data_generation research/experiments/intents.py \
-    README.md predict.sh offline/*.in offline/*.lock offline/README.md -x "**/__pycache__/*" "*.pyc"
+zip -qr kaggle/datamate-code.zip src configs eval tools tests training_code/data_generation \
+    README.md predict.sh requirements.txt offline/*.in offline/*.lock offline/README.md -x "**/__pycache__/*" "*.pyc"
 unzip -l kaggle/datamate-code.zip | tail -1

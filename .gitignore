@@ -15,13 +15,15 @@ pytest-temp-check/
 tmp/
 temp/
 
-# Large archives and dataset caches
+# Large archives, derived datasets and caches
 *.zip
 *.tar
 *.tar.gz
 *.tgz
 hf-cache/
 models_cache/
+training_code/data/
+training_code/data_generation/sft_dataset.jsonl
 
 # Model binary weights (Rule 2 / Rule 14)
 *.bin
@@ -30,7 +32,13 @@ models_cache/
 *.pth
 *.onnx
 
-# Output & Result logs
+# Output, runs, caches & local artifacts
+.cache/
+data/
+deployment/
+kaggle/
+output/
+runs/
 result/
 results/
 submission/

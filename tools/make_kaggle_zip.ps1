@@ -53,9 +53,9 @@ foreach ($d in $dirs) {
 
 # Specific files
 $singles = @(
-    'research/experiments/intents.py',
     'README.md',
-    'predict.sh'
+    'predict.sh',
+    'requirements.txt'
 )
 foreach ($s in $singles) {
     $fullS = Join-Path $rootDir $s

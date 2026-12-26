@@ -5,15 +5,16 @@
 set -e
 cd "$(dirname "$0")/.."
 O=$1; K=${2:-kaggle/datamate_results_v5}
+PY=${PY:-python}
 mkdir -p "$O"
 export PYTHONPATH=src
-(.venv/bin/python -m datamate.run --data data/train --out "$O/rules_train" --cache .cache --planner rules > "$O/rt.log" 2>&1 &&
- .venv/bin/python eval/replay_llm.py "$K/runs/hybrid" --data data/train --rules-log "$O/rules_train/logs/questions.jsonl" \
+($PY -m datamate.run --data data/train --out "$O/rules_train" --cache .cache --planner rules > "$O/rt.log" 2>&1 &&
+ $PY eval/replay_llm.py "$K/runs/hybrid" --data data/train --rules-log "$O/rules_train/logs/questions.jsonl" \
    --out "$O/hyb_train.jsonl" > "$O/ht.log" 2>&1) &
-(.venv/bin/python -m datamate.run --data data/public_test --out "$O/rules_pub" --cache .cache --planner rules > "$O/rp.log" 2>&1 &&
- DUMP="$O/pub_dump.jsonl" .venv/bin/python eval/replay_llm.py "$K/runs/public_hybrid" --data data/public_test \
+($PY -m datamate.run --data data/public_test --out "$O/rules_pub" --cache .cache --planner rules > "$O/rp.log" 2>&1 &&
+ DUMP="$O/pub_dump.jsonl" $PY eval/replay_llm.py "$K/runs/public_hybrid" --data data/public_test \
    --rules-log "$O/rules_pub/logs/questions.jsonl" --out "$O/hyb_pub.jsonl" > "$O/hp.log" 2>&1) &
 wait
-echo "rules train : $(.venv/bin/python eval/evaluate.py "$O/rules_train/submission.jsonl" 2>&1 | grep OVERALL)"
+echo "rules train : $($PY eval/evaluate.py "$O/rules_train/submission.jsonl" 2>&1 | grep OVERALL)"
 echo "hybrid train: $(grep '^after' "$O/ht.log")"
 grep -A16 '^types' "$O/hp.log"
