@@ -302,14 +302,28 @@ The core package uses Python's standard flat `src`-layout (`PYTHONPATH=src`, `py
 
 ---
 
-## 8. Measured Results (Development Benchmarks)
+## 8. Measured Results & Competition Outcomes
 
-The table below records historical development checkpoints measured on the 3,000-question training split and 1,000-question public test split (prior to the final sanity-guard & calibration additions):
+### 8.1. Training Benchmark & Ablations (3,000 Questions, 30 Shops)
 
-| Setting | PA | Correct / Wrong / Abstain | Notes |
+> **Note:** Rule-planner metrics on Train are **in-sample** (rules were iteratively refined while diagnosing training errors). LLM few-shot retrieval strictly excludes the target shop (`exclude_same_biz=true`).
+
+| Setting | PA | Correct / Wrong / Abstain | Rates (C / W / A) | Notes |
+|---|---|---|---|---|
+| Initial rule baseline (v1) | 0.363 | 1,915 / 827 / 258 | 63.83% / 27.57% / 8.60% | Before intent guards & subtotal row filtering |
+| Intermediate rules (10 Nov) | 0.923 | 2,779 / 10 / 211 | 92.63% / 0.33% / 7.03% | Historical pre-domain-ledger checkpoint |
+| Hybrid, non-schema-ordered few-shots | 0.932 | 2,854 / 59 / 87 | 95.13% / 1.97% / 2.90% | Prior to XGrammar property-order fix |
+| Hybrid, schema key order fixed + replay guards | 0.953 | 2,873 / 15 / 112 | 95.77% / 0.50% / 3.73% | Offline replay (`eval/replay_llm.py`) |
+| **Final Rules only (CPU)** | **0.972** | 2,919 / 3 / 78 | 97.30% / 0.10% / 2.60% | Frozen final code |
+| **Final LLM only (`Qwen3-14B`, `4 × L4`)** | **0.935** | 2,825 / 20 / 155 | 94.17% / 0.67% / 5.17% | Cross-business BM25 few-shots (`exclude_same_biz=true`) |
+| **Final Hybrid (Rules + LLM + Verify + Sanity)** | **0.988** | **2,966 / 2 / 32** | **98.87% / 0.07% / 1.07%** | 98.9% coverage, 99.93% precision on answered queries |
+
+- **Robustness & Determinism:** `0` errors across ~14,600 label-preserving Vietnamese perturbations (8 families), `0` query-partitioning invariant violations across all 44 Train + Public shops, and `0` answer flips on re-runs.
+
+### 8.2. Official Leaderboard Results (`Team FITHCMUS-10`)
+
+| Split | Questions (Shops) | Official PA | Outcome / Notes |
 |---|---|---|---|
-| Train, Rule Planner only (CPU) | **0.923** | 2,779 / 10 / 211 | In-sample (rules developed on train; overstates generalization). Identical on Python 3.13 / pandas 3.1 |
-| Public, Rule Planner only (CPU) | — | 70% answered | Public labels hidden; coverage drop reflects unseen business types |
-| Train, Hybrid + Qwen3-14B (`4 × L4`, Kaggle) | 0.932 | 2,854 / 59 / 87 | Cross-business few-shots (`exclude_same_biz=true`) |
-| Train, Hybrid + post-processing replay | **0.953** | 2,873 / 15 / 112 | Offline replay (`eval/replay_llm.py`) with period repair & concept guards on logged LLM outputs |
-| Public, Hybrid (replayed) | — | 85% answered | +15% coverage over Rules-only on unseen business types |
+| **Public Test** | 1,000 (14) | **0.930** | **Rank #159** (submitted `16/11/2026 14:19`; progressed from `0.390` → `0.913` → `0.930`; 998 answered, 2 abstained) |
+| **Private Test 1** | 500 (14) | **-0.08200** | Domain shift to unseen non-retail verticals (grade books, pawn shops, bank statements), private rulebook drift, and container `pandas` version mismatch |
+| **Private Test 2 (`private_test_v2`)** | 500 (17) | **0.00000** | Uncaught `KeyError: 'date'` in `library.py::Engine.__init__()` / `run.py::execute_plan()` on unseen tables lacking a `date` column triggered `main()`'s fail-safe `abstain` loop |
