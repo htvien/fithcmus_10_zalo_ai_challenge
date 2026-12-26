@@ -1,0 +1,9 @@
+# Optional QLoRA fine-tuning & development dependencies (pinned versions; not required for Docker inference)
+torch==2.7.1
+transformers==4.51.3
+peft==0.15.2
+bitsandbytes==0.45.5
+datasets==3.5.0
+accelerate==1.6.0
+pyyaml==6.0.2
+pytest==8.3.5

@@ -1,11 +1,6 @@
-torch>=2.2.0
-transformers>=4.40.0
-peft>=0.10.0
-bitsandbytes>=0.43.0
-datasets>=2.18.0
-accelerate>=0.29.0
-pyyaml>=6.0
-pandas>=2.1.0
-numpy>=1.26.0
-pytest>=8.0.0
-vllm>=0.4.2
+# Inference dependencies installed on top of vllm/vllm-openai:v0.10.1.1 (which includes PyTorch + vLLM).
+# Mirrors offline/requirements-docker.in. For optional QLoRA training deps, see training_code/requirements.txt.
+pandas==2.2.3
+python-calamine==0.3.1
+openpyxl==3.1.5
+pyyaml==6.0.2

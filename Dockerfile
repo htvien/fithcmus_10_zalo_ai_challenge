@@ -1,45 +1,38 @@
-# Dockerfile chuẩn cho DataMate - Zalo AI Challenge 2026
-# Môi trường chạy offline hoàn toàn (--network none), hỗ trợ vLLM + GPU CUDA 12.1
+# Production Dockerfile for DataMate — Zalo AI Challenge 2026 (fithcmus_10)
+# Aligns with official Docker Submission Guide (vllm/vllm-openai:v0.10.1.1, Python 3.12, PyTorch 2.7.1 + CUDA 12.8 for RTX 5090).
+# Run `bash tools/prepare_build.sh` on a build machine with internet BEFORE `docker build`.
 
-FROM nvidia/cuda:12.1.1-devel-ubuntu22.04
+FROM vllm/vllm-openai:v0.10.1.1
 
-ENV DEBIAN_FRONTEND=noninteractive \
-    PYTHONUNBUFFERED=1 \
+# Reset vLLM's default server entrypoint so `docker run` executes predict.sh directly
+ENTRYPOINT []
+
+ENV PYTHONUNBUFFERED=1 \
     PYTHONHASHSEED=0 \
+    PIP_NO_CACHE_DIR=1 \
     HF_HUB_OFFLINE=1 \
-    TRANSFORMERS_OFFLINE=1
+    TRANSFORMERS_OFFLINE=1 \
+    PYTHONPATH=/code/src
 
-# 1. Cài đặt các gói hệ thống cơ bản & Python 3.12 / 3.11
-RUN apt-get update && apt-get install -y --no-install-recommends \
-    python3 \
-    python3-pip \
-    python3-dev \
-    git \
-    curl \
-    wget \
-    time \
-    && rm -rf /var/lib/apt/lists/*
-
-RUN ln -s /usr/bin/python3 /usr/bin/python
-
-# 2. Cài đặt pip dependencies cho PyTorch, vLLM, transformers, peft
 WORKDIR /code
-COPY requirements.txt /code/requirements.txt
-RUN pip install --no-cache-dir --upgrade pip && \
-    pip install --no-cache-dir torch torchvision --index-url https://download.pytorch.org/whl/cu121 && \
-    pip install --no-cache-dir -r /code/requirements.txt
 
-# 3. Sao chép toàn bộ mã nguồn vào /code
+# 1. Install inference dependencies (pandas, Excel readers python-calamine & openpyxl, pyyaml)
+#    For a 100% offline Docker build, replace the pip line below as documented in offline/README.md.
+COPY requirements.txt /code/requirements.txt
+RUN pip install --no-cache-dir -r /code/requirements.txt && \
+    pip install --no-cache-dir --no-deps nvidia-nccl-cu12==2.27.7
+
+# 2. Copy packaged model weights and training artifacts first to maximize Docker layer caching
+#    (populated by tools/prepare_build.sh: models/Qwen3-14B, models/MANIFEST.json, training_code/data/train, data_manifest.json)
+COPY models/ /code/models/
+COPY training_code/ /code/training_code/
+
+# 3. Copy inference code, configs, tools, documentation, and entry point
 COPY src/ /code/src/
 COPY configs/ /code/configs/
 COPY tools/ /code/tools/
+COPY README.md /code/README.md
 COPY predict.sh /code/predict.sh
 RUN chmod +x /code/predict.sh
 
-# 4. Thiết lập thư mục làm việc và đường dẫn PYTHONPATH
-ENV PYTHONPATH=/code/src
-WORKDIR /code
-
-# 5. Entrypoint mặc định khi Ban tổ chức chạy
-CMD ["/bin/bash", "/code/predict.sh"]
-
+CMD ["bash", "/code/predict.sh"]
