@@ -14,7 +14,7 @@ primary:
 runtime_fallback:
   # Same checkpoint, quantised on the fly to FP8 by vLLM on ONE GPU -> no additional model or parameters.
   # (The separate Qwen3-14B-AWQ repo was dropped: HF lists it as another 14.77 B parameters; counting both
-  #  could exceed the 15 B budget. See research/implementation_decisions.md ID-03.)
+  #  could exceed the 15 B budget under Rule 2.)
   id: Qwen/Qwen3-14B
   quantization: fp8 (dynamic, vLLM)
   tensor_parallel_size: 1

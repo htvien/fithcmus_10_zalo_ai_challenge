@@ -1,65 +1,84 @@
-# Hướng Dẫn Huấn Luyện QLoRA & Triển Khai vLLM Trên 4 × NVIDIA L4 (96GB VRAM)
+# Training Data Generation & Optional QLoRA Pipeline (`training_code/`)
 
-Tài liệu này hướng dẫn chi tiết quy trình tinh chỉnh (Fine-tuning) mô hình **Qwen3-14B** (hoặc Qwen2.5-14B) bằng phương pháp **QLoRA** trên cụm **4 × GPU NVIDIA L4** (24GB mỗi card, tổng 96GB VRAM) cho bài toán DataMate - Zalo AI Challenge.
+> **Important note:** The official DataMate inference submission uses the **base `Qwen/Qwen3-14B` checkpoint without fine-tuning** (14.77B parameters, Apache-2.0) together with train-derived deterministic resources (`fewshot_pool.jsonl`, `lexicon.txt`, `generic_words.txt`).
+>
+> This directory contains:
+> 1. **Required train-only resource generators (`data_generation/`)** used by `tools/prepare_build.sh` to build the inference assets strictly from the official training split (Rule 6 compliant).
+> 2. **Optional / experimental QLoRA fine-tuning scripts** (`build_sft_dataset.py`, `train_qlora_l4x4.py`, `merge_lora.py`) prepared for fine-tuning `Qwen3-14B` on `4 × NVIDIA L4` GPUs.
 
 ---
 
-## 1. Yêu Cầu Môi Trường (Dependencies)
+## Part A — Rebuilding Train-Only Inference Resources (Used in Official Submission)
 
-Cài đặt các thư viện cần thiết:
+Run from the repository root with the official training split placed at `data/train` (or `training_code/data/train`):
+
+```bash
+# 1. Build Vietnamese Telex repair lexicon and generic-word safety list
+PYTHONPATH=src python training_code/data_generation/build_lexicons.py --data data/train
+
+# 2. Mine execution-verified few-shot query plans (2,692 plans matching train answers)
+PYTHONPATH=src python training_code/data_generation/mine_fewshots.py --data data/train --cache .cache
+
+# 3. Record local paths, sizes, counts, and SHA-256 checksums -> training_code/data_manifest.json
+python tools/make_manifest.py
+```
+
+Outputs written to `src/datamate/resources/`:
+- `fewshot_pool.jsonl` (2,692 verified plans)
+- `lexicon.txt` (536 syllables)
+- `generic_words.txt` (319 words)
+
+---
+
+## Part B — Optional QLoRA Fine-Tuning on 4 × NVIDIA L4 (96 GB VRAM)
+
+### 1. Environment Setup
+
+Install training dependencies from [`training_code/requirements.txt`](requirements.txt):
+
 ```bash
 pip install --upgrade pip
-pip install torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cu121
-pip install transformers peft bitsandbytes datasets accelerate pyyaml vllm
+pip install -r training_code/requirements.txt
 ```
 
-Kiểm tra số lượng GPU L4:
+Verify available GPUs:
+
 ```bash
-python -c "import torch; print(f'Số GPU khả dụng: {torch.cuda.device_count()}'); [print(f'GPU {i}: {torch.cuda.get_device_name(i)}') for i in range(torch.cuda.device_count())]"
+python -c "import torch; print('GPUs:', torch.cuda.device_count()); [print(i, torch.cuda.get_device_name(i)) for i in range(torch.cuda.device_count())]"
 ```
 
----
+### 2. Build SFT Dataset (ChatML JSONL)
 
-## 2. Bước 1: Tạo Tập Dữ Liệu Huấn Luyện (SFT Dataset)
-
-Chuyển đổi 2.692 mẫu từ `src/datamate/resources/fewshot_pool.jsonl` thành định dạng ChatML tiêu chuẩn:
+Converts the 2,692 verified plans in `src/datamate/resources/fewshot_pool.jsonl` into ChatML format:
 
 ```bash
 python training_code/build_sft_dataset.py
 ```
 
-* File đầu ra: `training_code/data_generation/sft_dataset.jsonl` (khoảng 12MB).
+Output: `training_code/data_generation/sft_dataset.jsonl` (~12 MB).
 
----
+### 3. Run QLoRA Training
 
-## 3. Bước 2: Huấn Luyện QLoRA 4-bit
+Training hyperparameters are defined in [`configs/training_l4x4.yaml`](../configs/training_l4x4.yaml):
+- **Base model:** `Qwen/Qwen3-14B`
+- **LoRA:** `r=16`, `lora_alpha=32`, targeting all attention & MLP projections (`q_proj`, `k_proj`, `v_proj`, `o_proj`, `gate_proj`, `up_proj`, `down_proj`)
+- **Precision:** 4-bit NF4 (`bitsandbytes`, if installed) or native `bfloat16` fallback on 4×L4
+- **Effective batch size:** `4 × 4 GPUs × 2 grad_accum = 32`, 3 epochs
 
-Cấu hình huấn luyện được định nghĩa tại `configs/training_l4x4.yaml`:
-- **Base model**: `Qwen/Qwen3-14B` (hoặc `Qwen/Qwen2.5-14B-Instruct`)
-- **LoRA**: $r=16, \alpha=32$, target tất cả các lớp linear attention & MLP (`q_proj`, `k_proj`, `v_proj`, `o_proj`, `gate_proj`, `up_proj`, `down_proj`).
-- **Precision**: 4-bit NormalFloat (NF4) + bfloat16 compute.
-- **Batch size**: 4 / GPU × 4 GPU = effective batch size 16 (gradient accumulation 2 = 32).
-- **Epochs**: 3 epochs.
-
-Chạy lệnh huấn luyện:
 ```bash
-# Cách 1: Chạy trực tiếp qua script (auto device_map)
+# Single-process auto device_map across visible GPUs
 python training_code/train_qlora_l4x4.py --config configs/training_l4x4.yaml
 
-# Cách 2: Chạy qua Accelerate DDP phân tán trên 4 GPU L4
+# Or distributed via Accelerate
 accelerate launch --num_processes 4 training_code/train_qlora_l4x4.py --config configs/training_l4x4.yaml
 ```
 
-Kết quả checkpoint LoRA Adapter được lưu tại: `./output/qwen3_14b_lora`.
+Adapter checkpoint is saved to `./output/qwen3_14b_lora`.
 
----
+### 4. Merge LoRA Weights (Rule 2: ≤ 15B Parameters)
 
-## 4. Bước 3: Gộp (Merge) Trọng Số LoRA - Đảm Bảo Rule 2 (<= 15B Tham Số)
+Merging LoRA ($W_{\text{new}} = W_{\text{base}} + \frac{\alpha}{r}BA$) preserves the exact parameter count (**14,768,307,200 ≈ 14.77B ≤ 15B**):
 
-Theo luật **Rule 2** của Zalo AI Challenge: *Tổng số lượng tham số không được vượt quá 15 tỷ*.
-Khi merge LoRA ($W_{new} = W_{base} + \frac{\alpha}{r} BA$), kích thước ma trận giữ nguyên 100%, tổng số tham số của mô hình là **14.768.307.200 (~14.77B)**, hoàn toàn tuân thủ luật thi.
-
-Chạy lệnh gộp:
 ```bash
 python training_code/merge_lora.py \
     --base Qwen/Qwen3-14B \
@@ -68,26 +87,15 @@ python training_code/merge_lora.py \
     --dtype bfloat16
 ```
 
----
+### 5. Running Inference with a Merged Checkpoint
 
-## 5. Bước 4: Khởi Chạy vLLM Tốc Độ Cao Trên 4 × L4
-
-Sử dụng **Tensor Parallelism (TP=4)** để chia mô hình 14.77B bfloat16 đều trên 4 GPU L4 (mỗi GPU chỉ chiếm ~7.5GB VRAM cho weights, còn trống ~16GB VRAM cho KV Cache):
+DataMate loads the model **in-process via vLLM** (`configs/runtime_config.yaml: llm.backend = vllm`). To run inference with a merged checkpoint locally, point `llm.path` in `configs/runtime_config.yaml` (or a small override YAML appended to `--config`) to `./models/Qwen3-14B-DataMate`, then run:
 
 ```bash
-vllm serve ./models/Qwen3-14B-DataMate \
-    --tensor-parallel-size 4 \
-    --dtype bfloat16 \
-    --gpu-memory-utilization 0.90 \
-    --max-model-len 4096 \
-    --port 8000
+PYTHONPATH=src python -m datamate.run \
+    --data data/public_test \
+    --out runs/public_finetuned \
+    --config configs/model_config.yaml,configs/runtime_config.yaml,configs/inference_config.yaml
 ```
 
----
-
-## 6. Bước 5: Chạy Dự Đoán (Inference)
-
-Chạy pipeline DataMate trên tập test:
-```bash
-bash predict.sh ./data/test ./result/submission.jsonl
-```
+*(Note: `predict.sh` takes **no arguments** and is exclusively the Docker container entry point reading `/data` and writing `/result` using `/code/models/Qwen3-14B`. If you prefer an external OpenAI-compatible `vllm serve` endpoint during development, set `llm.backend: openai` in `configs/runtime_config.yaml`.)*
